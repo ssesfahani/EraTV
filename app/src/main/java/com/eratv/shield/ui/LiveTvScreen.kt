@@ -1,7 +1,12 @@
 package com.eratv.shield.ui
 
+import android.app.Activity
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -48,13 +53,23 @@ import java.util.Locale
 @Composable
 fun LiveTvScreen(viewModel: EraTvViewModel) {
     val state by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
-    BackHandler(enabled = state.overlayMode != OverlayMode.NONE) {
+    BackHandler(enabled = true) {
         when (state.overlayMode) {
             OverlayMode.SETTINGS -> viewModel.setOverlayMode(OverlayMode.EPG_GUIDE)
-            OverlayMode.EPG_GUIDE -> viewModel.setOverlayMode(OverlayMode.NONE)
             OverlayMode.CHANNEL_OSD -> viewModel.setOverlayMode(OverlayMode.NONE)
-            OverlayMode.NONE -> Unit
+            OverlayMode.NONE -> viewModel.setOverlayMode(OverlayMode.EPG_GUIDE)
+            OverlayMode.EPG_GUIDE -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackPressMs < 2_500L) {
+                    (context as? Activity)?.finish()
+                } else {
+                    lastBackPressMs = now
+                    Toast.makeText(context, "Press Back again to exit EraTV", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
