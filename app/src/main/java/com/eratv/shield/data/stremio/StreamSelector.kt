@@ -22,24 +22,33 @@ data class ResolvedStream(
 
 /**
  * Filters and ranks streams returned by a Stremio addon configured with TorBox.
- * Prioritizes direct HTTPS cached/instant TorBox streams matching quality & language preferences.
+ *
+ * Key Torrentio/Stremio conventions handled:
+ * - Clean native English releases (RARBG, 1337x, YTS, EZTV) typically have NO language flag emoji.
+ * - Foreign trackers (Rutracker, Rutor, Torrent9, ilCorSaRoNeRo, etc.) often list 🇬🇧 alongside
+ *   🇷🇺/🇫🇷/🇮🇹/🇪🇸 while placing foreign dubs as default audio tracks, so they are heavily penalized.
+ * - Anime channels boost Dual Audio (🇬🇧/🇯🇵) so you can toggle Japanese/English live in-player.
  */
 object StreamSelector {
 
     private val cachedMarkers = listOf("tb+", "⚡", "instant", "cached", "your media", "[tb+]")
     private val uncachedMarkers = listOf("tb download", "uncached", "⏳", "download only", "queued")
 
-    private val dualAudioMarkers = listOf("dual audio", "dual-audio", "dualaudio", "multi-audio", "multi audio")
+    private val dualAudioMarkers = listOf("dual audio", "dual-audio", "dualaudio")
     private val englishMarkers = listOf("🇬🇧", "🇺🇸", "english", " eng ", "[eng]", "(eng)", "eng dub", "english dub")
     private val japaneseMarkers = listOf("🇯🇵", "japanese", " jpn ", " jap ", "subbed", "eng sub")
 
-    // Non-English dubs we want to avoid unless explicitly Dual Audio / English
+    private val foreignTrackers = listOf(
+        "rutracker", "rutor", "kinozal", "nnmclub", "torrent9", "yggtorrent",
+        "ilcorsaronero", "mejortorrent", "comando", "bludv", "wolfmax4k", "cinecalidad"
+    )
+
     private val otherForeignMarkers = listOf(
         "🇫🇷", "french", "truefrench", "vff", "vfq", "vostfr", " vf ",
         "🇪🇸", "spanish", "castellano", "latino", "español",
         "🇮🇹", "italian", " ita ",
         "🇩🇪", "german", "deutsch",
-        "🇷🇺", "russian",
+        "🇷🇺", "🇺🇦", "russian", " mvo", " dvo", " avo",
         "🇵🇹", "🇧🇷", "portuguese", "dublado",
         "🇵🇱", "polish", "lektor",
         "🇹🇷", "turkish",
@@ -47,6 +56,9 @@ object StreamSelector {
         "🇨🇳", "mandarin",
         "🇰🇷", "korean"
     )
+
+    private val cyrillicRegex = Regex("""[\u0400-\u04FF]""")
+    private val sizeGbRegex = Regex("""(\d+(?:\.\d+)?)\s*gb""", RegexOption.IGNORE_CASE)
 
     fun rankStreams(
         rawStreams: List<RawStremioStream>,
@@ -60,14 +72,18 @@ object StreamSelector {
                 u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true)
             }
             .map { stream ->
-                val combined = " ${stream.name} ${stream.title} ${stream.description} ".lowercase()
+                val rawCombined = " ${stream.name} ${stream.title} ${stream.description} "
+                val combined = rawCombined.lowercase()
                 val height = detectResolutionHeight(combined)
                 val cached = isCachedStream(combined)
                 val uncached = isUncachedStream(combined)
                 val isDual = dualAudioMarkers.any { combined.contains(it) }
-                val hasEnglish = isDual || englishMarkers.any { combined.contains(it) }
-                val hasJapanese = isDual || japaneseMarkers.any { combined.contains(it) }
+                val hasEnglishTag = isDual || englishMarkers.any { combined.contains(it) }
+                val hasJapaneseTag = isDual || japaneseMarkers.any { combined.contains(it) }
+                val hasForeignTracker = foreignTrackers.any { combined.contains(it) }
+                val hasCyrillic = cyrillicRegex.containsMatchIn(rawCombined)
                 val hasOtherForeign = otherForeignMarkers.any { combined.contains(it) }
+                val sizeGb = parseSizeGb(combined)
 
                 val score = computeScore(
                     height = height,
@@ -76,9 +92,12 @@ object StreamSelector {
                     isAnime = isAnime,
                     animeAudioPreference = animeAudioPreference,
                     isDual = isDual,
-                    hasEnglish = hasEnglish,
-                    hasJapanese = hasJapanese,
+                    hasEnglishTag = hasEnglishTag,
+                    hasJapaneseTag = hasJapaneseTag,
+                    hasForeignTracker = hasForeignTracker,
+                    hasCyrillic = hasCyrillic,
                     hasOtherForeign = hasOtherForeign,
+                    sizeGb = sizeGb,
                     notWebReady = stream.notWebReady,
                     preferred = preferredQuality
                 )
@@ -97,12 +116,16 @@ object StreamSelector {
     }
 
     internal fun detectResolutionHeight(text: String): Int = when {
+        text.contains("4320p") || text.contains("8k") -> 4320
         text.contains("2160p") || text.contains("4k") || text.contains("uhd") -> 2160
         text.contains("1080p") || text.contains("fhd") -> 1080
         text.contains("720p") -> 720
         text.contains("480p") || text.contains("dvd") -> 480
         else -> 720
     }
+
+    private fun parseSizeGb(lowerText: String): Double? =
+        sizeGbRegex.find(lowerText)?.groupValues?.get(1)?.toDoubleOrNull()
 
     private fun isCachedStream(lowerText: String): Boolean =
         cachedMarkers.any { lowerText.contains(it) }
@@ -117,9 +140,12 @@ object StreamSelector {
         isAnime: Boolean,
         animeAudioPreference: AnimeAudioPreference,
         isDual: Boolean,
-        hasEnglish: Boolean,
-        hasJapanese: Boolean,
+        hasEnglishTag: Boolean,
+        hasJapaneseTag: Boolean,
+        hasForeignTracker: Boolean,
+        hasCyrillic: Boolean,
         hasOtherForeign: Boolean,
+        sizeGb: Double?,
         notWebReady: Boolean,
         preferred: PreferredQuality
     ): Int {
@@ -128,33 +154,59 @@ object StreamSelector {
         if (isUncached) score -= 400
         if (notWebReady) score -= 50
 
-        // Always penalize French/Spanish/Italian/etc.-only releases
-        if (hasOtherForeign && !hasEnglish) {
+        // Penalize foreign-language trackers & Cyrillic titles even if they also mention English,
+        // because they almost always default to Russian/French/Italian/Spanish dubs as Track 1.
+        if (hasForeignTracker || hasCyrillic) {
             score -= 1200
         }
 
+        // Penalize massive >35 GB remuxes & 8K AI upscales so live TV channel surfing stays fast.
+        if (sizeGb != null && sizeGb > 35.0) {
+            score -= 150
+        }
+        if (height >= 4320) {
+            score -= 200
+        }
+
         if (isAnime) {
-            // Dual-audio is ideal for anime because you can switch JP/EN live in-player
+            if (hasOtherForeign && !hasEnglishTag) {
+                score -= 1200
+            } else if (hasOtherForeign) {
+                score -= 300
+            }
+
             if (isDual) score += 450
             when (animeAudioPreference) {
                 AnimeAudioPreference.JAPANESE_SUB -> {
-                    if (hasJapanese) score += 320
-                    if (hasEnglish && !isDual) score += 120
+                    if (hasJapaneseTag) score += 320
+                    if (hasEnglishTag && !isDual) score += 120
                 }
                 AnimeAudioPreference.ENGLISH_DUB -> {
-                    if (hasEnglish) score += 350
-                    if (hasJapanese && !hasEnglish) score -= 150
+                    if (hasEnglishTag) score += 350
+                    if (hasJapaneseTag && !hasEnglishTag) score -= 150
                 }
             }
         } else {
-            if (hasEnglish) score += 350
-            if (hasJapanese && !hasEnglish) score -= 900
+            val isCleanNativeEnglish = !hasOtherForeign && !hasForeignTracker && !hasCyrillic && !hasJapaneseTag
+            if (isCleanNativeEnglish) {
+                // Standard English releases (RARBG, 1337x, YTS, EZTV) carry no foreign flags.
+                score += 600
+            } else if (hasOtherForeign && !hasEnglishTag) {
+                score -= 1400
+            } else if (hasOtherForeign) {
+                // Multi-language pack with foreign dubs (e.g. EN/FR/ES/DE or RU/EN): usable fallback,
+                // but always ranked well below clean native English releases.
+                score -= 350
+            }
+            if (hasJapaneseTag && !hasEnglishTag) {
+                score -= 900
+            }
         }
 
         score += when (preferred) {
             PreferredQuality.AUTO -> when (height) {
                 2160 -> 140
-                1080 -> 150
+                1080 -> 160
                 720 -> 120
                 else -> 80
             }
@@ -180,10 +232,11 @@ object StreamSelector {
         return score
     }
 
-    private fun heightToLabel(height: Int): String = when (height) {
-        2160 -> "4K"
-        1080 -> "1080p"
-        720 -> "720p"
+    private fun heightToLabel(height: Int): String = when {
+        height >= 4320 -> "8K"
+        height == 2160 -> "4K"
+        height == 1080 -> "1080p"
+        height == 720 -> "720p"
         else -> "SD"
     }
 

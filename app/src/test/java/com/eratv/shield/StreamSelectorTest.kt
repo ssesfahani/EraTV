@@ -66,4 +66,33 @@ class StreamSelectorTest {
         )
         assertEquals("https://cdn.torbox.app/dbgt-dual-720.mkv", ranked[0].url)
     }
+
+    @Test
+    fun `prefers clean native English RARBG release over Russian Rutracker multi-audio release`() {
+        val raw = listOf(
+            RawStremioStream(
+                url = "https://cdn.torbox.app/batman-rutracker.mkv",
+                name = "[TB+] Torrentio\n4k DV | HDR",
+                title = "Бэтмен: Начало / Batman Begins [2005 UHD BDRemux 2160p] Dub + MVO + Original (Eng)\n👤 106 💾 72.05 GB ⚙️ Rutracker\n🇬🇧 / 🇷🇺 / 🇺🇦"
+            ),
+            RawStremioStream(
+                url = "https://cdn.torbox.app/batman-multi.mkv",
+                name = "[TB+] Torrentio\n4k HDR",
+                title = "Batman Begins 2005 Bluray 2160p EN/FR/ES/DE\n👤 76 💾 8.72 GB ⚙️ 1337x\n🇬🇧 / 🇪🇸 / 🇫🇷 / 🇩🇪"
+            ),
+            RawStremioStream(
+                url = "https://cdn.torbox.app/batman-rarbg.mkv",
+                name = "[TB+] Torrentio\n4k HDR",
+                title = "Batman.Begins.2005.2160p.UHD.BluRay.x265.10bit.HDR-TERMiNAL\n👤 57 💾 21.67 GB ⚙️ RARBG"
+            )
+        )
+
+        val ranked = StreamSelector.rankStreams(
+            rawStreams = raw,
+            preferredQuality = PreferredQuality.FHD_1080,
+            isAnime = false
+        )
+        assertEquals("https://cdn.torbox.app/batman-rarbg.mkv", ranked[0].url)
+        assertEquals("https://cdn.torbox.app/batman-rutracker.mkv", ranked.last().url)
+    }
 }
