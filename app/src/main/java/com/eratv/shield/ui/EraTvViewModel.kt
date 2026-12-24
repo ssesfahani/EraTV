@@ -188,9 +188,26 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun tuneToChannel(channel: VirtualChannel, showOsd: Boolean = true) {
+    fun tuneToChannel(
+        channel: VirtualChannel,
+        showOsd: Boolean = true,
+        forceReload: Boolean = false
+    ) {
+        val currentState = _uiState.value
+        val alreadyPlayingSameChannel = !forceReload &&
+            channel.id == currentState.currentChannel.id &&
+            currentState.tuningState == TuningState.Ready &&
+            (currentState.playbackStatus is PlaybackStatus.Playing ||
+                currentState.playbackStatus is PlaybackStatus.Buffering)
+
+        if (alreadyPlayingSameChannel) {
+            osdAutoHideJob?.cancel()
+            _uiState.update { it.copy(overlayMode = OverlayMode.NONE) }
+            return
+        }
+
         tuneJob?.cancel()
-        val settings = _uiState.value.settings
+        val settings = currentState.settings
 
         _uiState.update {
             it.copy(
@@ -295,7 +312,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun retryCurrentChannel() {
-        tuneToChannel(_uiState.value.currentChannel, showOsd = true)
+        tuneToChannel(_uiState.value.currentChannel, showOsd = true, forceReload = true)
     }
 
     fun setOverlayMode(mode: OverlayMode) {
@@ -374,7 +391,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
     private fun advanceCurrentChannel() {
         viewModelScope.launch {
             delay(400L)
-            tuneToChannel(_uiState.value.currentChannel, showOsd = true)
+            tuneToChannel(_uiState.value.currentChannel, showOsd = true, forceReload = true)
         }
     }
 

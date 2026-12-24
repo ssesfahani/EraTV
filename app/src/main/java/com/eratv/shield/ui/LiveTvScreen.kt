@@ -1,30 +1,25 @@
 package com.eratv.shield.ui
 
-import android.app.Activity
 import android.view.KeyEvent
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,9 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.PlayerView
+import com.eratv.shield.model.VirtualChannel
 import com.eratv.shield.player.PlaybackStatus
 import com.eratv.shield.player.PlayerTracksState
 import com.eratv.shield.player.TrackOption
+import com.eratv.shield.ui.components.BroadcastActionButton
+import com.eratv.shield.ui.components.DrawerOptionRow
+import com.eratv.shield.ui.components.NetworkLogo
 import com.eratv.shield.ui.theme.EraTvColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -58,24 +57,16 @@ import java.util.Locale
 @Composable
 fun LiveTvScreen(viewModel: EraTvViewModel) {
     val state by viewModel.uiState.collectAsState()
-    val context = LocalContext.current
-    var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
+    // Back button never exits the app — only the Shield TV Home button exits.
+    // Watching -> EPG Guide; EPG Guide / OSD / Track Picker -> Live Stream; Settings -> EPG Guide.
     BackHandler(enabled = true) {
         when (state.overlayMode) {
             OverlayMode.SETTINGS -> viewModel.setOverlayMode(OverlayMode.EPG_GUIDE)
+            OverlayMode.EPG_GUIDE -> viewModel.setOverlayMode(OverlayMode.NONE)
             OverlayMode.CHANNEL_OSD -> viewModel.setOverlayMode(OverlayMode.NONE)
             OverlayMode.TRACK_PICKER -> viewModel.setOverlayMode(OverlayMode.NONE)
             OverlayMode.NONE -> viewModel.setOverlayMode(OverlayMode.EPG_GUIDE)
-            OverlayMode.EPG_GUIDE -> {
-                val now = System.currentTimeMillis()
-                if (now - lastBackPressMs < 2_500L) {
-                    (context as? Activity)?.finish()
-                } else {
-                    lastBackPressMs = now
-                    Toast.makeText(context, "Press Back again to exit EraTV", Toast.LENGTH_SHORT).show()
-                }
-            }
         }
     }
 
@@ -145,21 +136,19 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
             modifier = Modifier.fillMaxSize()
         )
 
-        // Subtle Retro Channel Bug Watermark (top-right)
+        // Authentic Broadcast TV Corner Bug (translucent real network logo, zero box/border)
         if (state.settings.showChannelWatermark && state.overlayMode == OverlayMode.NONE) {
-            ChannelWatermark(
-                channelNumber = state.currentChannel.number,
-                callSign = state.currentChannel.callSign,
-                accentColor = Color(state.currentChannel.accentHex),
+            BroadcastCornerBug(
+                channel = state.currentChannel,
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(28.dp)
+                    .align(Alignment.BottomEnd)
+                    .padding(horizontal = 36.dp, vertical = 28.dp)
             )
         }
 
         // Center Status Overlay when Tuning / Buffering / Missing Addon / Error
         if (state.overlayMode == OverlayMode.NONE || state.overlayMode == OverlayMode.CHANNEL_OSD) {
-            TuningStatusCenterOverlay(
+            TuningStatusOverlay(
                 state = state,
                 onOpenSettings = { viewModel.setOverlayMode(OverlayMode.SETTINGS) },
                 onRetry = { viewModel.retryCurrentChannel() },
@@ -168,7 +157,7 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
             )
         }
 
-        // Bottom Channel Surfing Info OSD
+        // Broadcast Lower-Third Channel Info OSD
         if (state.overlayMode == OverlayMode.CHANNEL_OSD) {
             ChannelInfoOsd(
                 state = state,
@@ -180,9 +169,9 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
             )
         }
 
-        // Audio & Subtitle Track Picker Overlay
+        // Right-Hand Slide-Over Glass Drawer for Audio & Subtitles
         if (state.overlayMode == OverlayMode.TRACK_PICKER) {
-            TrackPickerOverlay(
+            TrackPickerDrawer(
                 tracksState = state.tracksState,
                 onSelectAudio = viewModel::selectAudioTrack,
                 onSelectSubtitle = viewModel::selectSubtitleTrack,
@@ -190,7 +179,7 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
             )
         }
 
-        // Classic EPG TV Guide Overlay
+        // Classic Broadcast EPG TV Guide Overlay
         if (state.overlayMode == OverlayMode.EPG_GUIDE) {
             EpgGuideOverlay(
                 state = state,
@@ -216,39 +205,22 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
 }
 
 @Composable
-private fun ChannelWatermark(
-    channelNumber: Int,
-    callSign: String,
-    accentColor: Color,
+private fun BroadcastCornerBug(
+    channel: VirtualChannel,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    NetworkLogo(
+        channel = channel,
+        height = 28.dp,
+        maxWidth = 96.dp,
+        forceMonochromeWhite = true,
+        alpha = 0.52f,
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0x66090B10))
-            .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "$channelNumber",
-            color = accentColor.copy(alpha = 0.85f),
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Black
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = callSign,
-            color = Color.White.copy(alpha = 0.72f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp
-        )
-    }
+    )
 }
 
 @Composable
-private fun TuningStatusCenterOverlay(
+private fun TuningStatusOverlay(
     state: EraTvUiState,
     onOpenSettings: () -> Unit,
     onRetry: () -> Unit,
@@ -259,19 +231,21 @@ private fun TuningStatusCenterOverlay(
 
     when (val tuning = state.tuningState) {
         is TuningState.LoadingCatalog -> {
-            StatusPill(
+            MinimalTuningIndicator(
+                channel = state.currentChannel,
                 accent = accent,
-                title = "TUNING CH ${state.currentChannel.number} · ${state.currentChannel.name}",
-                subtitle = "Loading ${state.currentChannel.era.displayName} broadcast schedule…",
+                headline = "TUNING ${state.currentChannel.name.uppercase()}",
+                detail = "Loading ${state.currentChannel.era.displayName} schedule…",
                 showSpinner = true,
                 modifier = modifier
             )
         }
         is TuningState.ResolvingStream -> {
-            StatusPill(
+            MinimalTuningIndicator(
+                channel = state.currentChannel,
                 accent = accent,
-                title = "TUNING ${tuning.programTitle}",
-                subtitle = "Fetching cached TorBox stream & syncing live timestamp…",
+                headline = tuning.programTitle,
+                detail = "Syncing live TorBox feed…",
                 showSpinner = true,
                 modifier = modifier
             )
@@ -279,10 +253,8 @@ private fun TuningStatusCenterOverlay(
         is TuningState.MissingAddonUrl -> {
             Column(
                 modifier = modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xEE121722))
-                    .border(1.dp, EraTvColors.WarningAmber, RoundedCornerShape(16.dp))
-                    .padding(24.dp),
+                    .background(Color(0xE606070A))
+                    .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -293,12 +265,12 @@ private fun TuningStatusCenterOverlay(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Your deterministic ${state.currentChannel.era.displayName} TV schedule is ready. Add your TorBox Stremio addon URL in Settings.",
+                    text = "Your deterministic ${state.currentChannel.era.displayName} lineup is ready.",
                     color = EraTvColors.TextSecondary,
                     fontSize = 14.sp
                 )
-                Spacer(modifier = Modifier.height(16.dp))
-                TvFilterChip(
+                Spacer(modifier = Modifier.height(18.dp))
+                BroadcastActionButton(
                     label = "Open Settings",
                     selected = true,
                     accentColor = EraTvColors.Secondary,
@@ -309,14 +281,12 @@ private fun TuningStatusCenterOverlay(
         is TuningState.Error -> {
             Column(
                 modifier = modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xEE121722))
-                    .border(1.dp, EraTvColors.LiveRed, RoundedCornerShape(16.dp))
-                    .padding(24.dp),
+                    .background(Color(0xEB06070A))
+                    .padding(horizontal = 36.dp, vertical = 28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Signal Interrupted — CH ${state.currentChannel.number}",
+                    text = "Signal Unavailable  ·  CH ${state.currentChannel.number}",
                     color = EraTvColors.TextPrimary,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold
@@ -327,24 +297,20 @@ private fun TuningStatusCenterOverlay(
                     color = EraTvColors.TextSecondary,
                     fontSize = 13.sp
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Retry",
                         selected = true,
                         accentColor = EraTvColors.Secondary,
                         onClick = onRetry
                     )
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Next Channel",
-                        selected = false,
-                        accentColor = EraTvColors.Primary,
                         onClick = onNextChannel
                     )
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Settings",
-                        selected = false,
-                        accentColor = EraTvColors.Border,
                         onClick = onOpenSettings
                     )
                 }
@@ -353,19 +319,21 @@ private fun TuningStatusCenterOverlay(
         TuningState.Ready -> {
             when (val playback = state.playbackStatus) {
                 is PlaybackStatus.Buffering -> {
-                    StatusPill(
+                    MinimalTuningIndicator(
+                        channel = state.currentChannel,
                         accent = accent,
-                        title = "SYNCING LIVE FEED",
-                        subtitle = playback.streamLabel,
+                        headline = state.nowPlaying?.program?.title ?: state.currentChannel.name,
+                        detail = "Buffering  ·  ${playback.streamLabel}",
                         showSpinner = true,
                         modifier = modifier
                     )
                 }
                 is PlaybackStatus.Error -> {
-                    StatusPill(
+                    MinimalTuningIndicator(
+                        channel = state.currentChannel,
                         accent = EraTvColors.LiveRed,
-                        title = "STREAM ERROR",
-                        subtitle = playback.message,
+                        headline = "Stream Interrupted",
+                        detail = playback.message,
                         showSpinner = false,
                         modifier = modifier
                     )
@@ -377,47 +345,49 @@ private fun TuningStatusCenterOverlay(
 }
 
 @Composable
-private fun StatusPill(
+private fun MinimalTuningIndicator(
+    channel: VirtualChannel,
     accent: Color,
-    title: String,
-    subtitle: String,
+    headline: String,
+    detail: String,
     showSpinner: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xE60D121D))
-            .border(1.dp, accent, RoundedCornerShape(14.dp))
-            .padding(horizontal = 24.dp, vertical = 16.dp),
+            .background(Color(0xD906070A))
+            .padding(horizontal = 28.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (showSpinner) {
             CircularProgressIndicator(
                 color = accent,
-                strokeWidth = 3.dp,
-                modifier = Modifier
-                    .width(24.dp)
-                    .height(24.dp)
+                strokeWidth = 2.dp,
+                modifier = Modifier.size(22.dp)
             )
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(18.dp))
         }
+        NetworkLogo(channel = channel, height = 22.dp, maxWidth = 64.dp)
+        Spacer(modifier = Modifier.width(16.dp))
         Column {
             Text(
-                text = title,
+                text = headline,
                 color = EraTvColors.TextPrimary,
                 fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             )
             Text(
-                text = subtitle,
+                text = detail,
                 color = EraTvColors.TextSecondary,
-                fontSize = 13.sp
+                fontSize = 12.sp
             )
         }
     }
 }
 
+/**
+ * Broadcast-grade lower-third overlay — borderless cinema gradient scrim rising from the bottom.
+ */
 @Composable
 private fun ChannelInfoOsd(
     state: EraTvUiState,
@@ -443,96 +413,88 @@ private fun ChannelInfoOsd(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, Color(0xF0090B10))
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xB306070A),
+                        Color(0xF206070A)
+                    )
                 )
             )
-            .padding(horizontal = 40.dp, vertical = 26.dp)
+            .padding(start = 48.dp, end = 48.dp, top = 56.dp, bottom = 32.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xE8121722))
-                .border(1.dp, EraTvColors.Border, RoundedCornerShape(16.dp))
-                .padding(20.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Top Row: Network Logo + Channel Info + Action Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(accent)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    NetworkLogo(channel = channel, height = 24.dp, maxWidth = 76.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(EraTvColors.LiveRed)
+                        )
                         Text(
-                            text = "CH ${channel.number} · ${channel.callSign}",
-                            color = Color(0xFF090B10),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Black
+                            text = "LIVE  ·  CH ${channel.number}  ·  ${channel.name.uppercase()}",
+                            color = EraTvColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
                         )
                     }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = channel.name,
-                        color = EraTvColors.TextPrimary,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = channel.era.displayName,
-                        color = EraTvColors.TextSecondary,
-                        fontSize = 13.sp
-                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TvFilterChip(
-                        label = "TV Guide",
+                    BroadcastActionButton(
+                        label = "Guide",
                         selected = true,
                         accentColor = EraTvColors.Secondary,
                         onClick = onOpenGuide,
                         modifier = Modifier.focusRequester(guideFocusRequester)
                     )
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Audio & Subs",
-                        selected = false,
-                        accentColor = EraTvColors.WarningAmber,
                         onClick = onOpenTrackPicker
                     )
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Next Ch",
-                        selected = false,
-                        accentColor = EraTvColors.Primary,
                         onClick = onNextChannel
                     )
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Settings",
-                        selected = false,
-                        accentColor = EraTvColors.Border,
                         onClick = onOpenSettings
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             if (slot != null) {
                 Text(
                     text = slot.program.title,
                     color = EraTvColors.TextPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = slot.program.displaySubtitle,
@@ -541,194 +503,194 @@ private fun ChannelInfoOsd(
                     )
                     val remainingMin = (slot.remainingMs(state.nowMs) / 60_000L).coerceAtLeast(0L)
                     Text(
-                        text = "${timeFmt.format(Date(slot.startTimeMs))} – ${timeFmt.format(Date(slot.endTimeMs))} · ${remainingMin}m left",
+                        text = "${timeFmt.format(Date(slot.startTimeMs))} – ${timeFmt.format(Date(slot.endTimeMs))}  ·  ${remainingMin}m left",
                         color = EraTvColors.TextSecondary,
                         fontSize = 13.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Razor-thin 2dp edge-to-edge live progress bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(Color(0x28FFFFFF))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(slot.progressFraction(state.nowMs))
+                            .fillMaxHeight()
+                            .background(accent)
                     )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                LinearProgressIndicator(
-                    progress = { slot.progressFraction(state.nowMs) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(5.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = accent,
-                    trackColor = Color(0xFF1F2937)
-                )
-
-                if (nextSlot != null) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "UP NEXT at ${timeFmt.format(Date(nextSlot.startTimeMs))}: ${nextSlot.program.title} (${nextSlot.program.displaySubtitle})",
-                            color = EraTvColors.TextSecondary,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "Audio: ${state.tracksState.activeAudioLabel} · Subs: ${state.tracksState.activeSubtitleLabel}",
-                            color = EraTvColors.Secondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = nextSlot?.let {
+                            "UP NEXT  ${timeFmt.format(Date(it.startTimeMs))}  ·  ${it.program.title}"
+                        }.orEmpty(),
+                        color = EraTvColors.TextMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text(
+                        text = "Audio: ${state.tracksState.activeAudioLabel}   ·   Subs: ${state.tracksState.activeSubtitleLabel}",
+                        color = EraTvColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
                 }
-            } else {
-                Text(
-                    text = "Press TV Guide (Left/Menu) to browse channels, or Up/Down to flip channels.",
-                    color = EraTvColors.TextSecondary,
-                    fontSize = 14.sp
-                )
             }
         }
     }
 }
 
+/**
+ * Right-hand slide-over glass drawer for instant Audio & Subtitle switching.
+ */
 @Composable
-private fun TrackPickerOverlay(
+private fun TrackPickerDrawer(
     tracksState: PlayerTracksState,
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitle: (TrackOption?) -> Unit,
     onClose: () -> Unit
 ) {
-    val firstFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        runCatching { firstFocus.requestFocus() }
+        runCatching { closeFocus.requestFocus() }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xCC090B10)),
-        contentAlignment = Alignment.Center
+            .background(Color(0x66000000))
     ) {
-        Column(
+        Row(
             modifier = Modifier
-                .width(680.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(EraTvColors.Surface)
-                .border(1.dp, EraTvColors.Border, RoundedCornerShape(18.dp))
-                .padding(24.dp)
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(380.dp)
+                .background(Color(0xF20B0D13))
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(EraTvColors.Hairline)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 28.dp)
             ) {
-                Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "Audio & Subtitles",
+                        text = "AUDIO & SUBTITLES",
                         color = EraTvColors.TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.5.sp
                     )
-                    Text(
-                        text = "Changes apply live without restarting playback.",
-                        color = EraTvColors.TextSecondary,
-                        fontSize = 13.sp
+                    BroadcastActionButton(
+                        label = "Done",
+                        selected = true,
+                        accentColor = EraTvColors.Secondary,
+                        onClick = onClose,
+                        modifier = Modifier.focusRequester(closeFocus)
                     )
                 }
-                TvFilterChip(
-                    label = "Done",
-                    selected = true,
-                    accentColor = EraTvColors.Secondary,
-                    onClick = onClose,
-                    modifier = Modifier.focusRequester(firstFocus)
-                )
-            }
 
-            Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
+                HorizontalDivider(color = EraTvColors.Hairline)
+                Spacer(modifier = Modifier.height(16.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
-            ) {
-                // Audio Column
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "AUDIO TRACK",
-                        color = EraTvColors.Secondary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    if (tracksState.audioTracks.isEmpty()) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    item(key = "hdr_audio") {
                         Text(
-                            text = "No alternate audio tracks in this stream.",
-                            color = EraTvColors.TextSecondary,
-                            fontSize = 13.sp
+                            text = "AUDIO",
+                            color = EraTvColors.TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                         )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.heightIn(max = 280.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(tracksState.audioTracks, key = { it.id }) { track ->
-                                TvFilterChip(
-                                    label = if (track.isSelected) "✓ ${track.label}" else track.label,
-                                    selected = track.isSelected,
-                                    accentColor = EraTvColors.Secondary,
-                                    onClick = { onSelectAudio(track) },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
                     }
-                }
-
-                // Subtitles Column
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "SUBTITLES",
-                        color = EraTvColors.WarningAmber,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 280.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        item(key = "sub_off") {
-                            TvFilterChip(
-                                label = if (tracksState.subtitlesDisabled) "✓ Off" else "Off",
-                                selected = tracksState.subtitlesDisabled,
-                                accentColor = EraTvColors.WarningAmber,
-                                onClick = { onSelectSubtitle(null) },
-                                modifier = Modifier.fillMaxWidth()
+                    if (tracksState.audioTracks.isEmpty()) {
+                        item(key = "empty_audio") {
+                            Text(
+                                text = "Default stream audio",
+                                color = EraTvColors.TextSecondary,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
-                        if (tracksState.subtitleTracks.isEmpty()) {
-                            item(key = "sub_none") {
-                                Text(
-                                    text = "No embedded subtitles found in this stream.",
-                                    color = EraTvColors.TextSecondary,
-                                    fontSize = 12.sp,
-                                    modifier = Modifier.padding(top = 6.dp)
-                                )
-                            }
-                        } else {
-                            items(tracksState.subtitleTracks, key = { it.id }) { track ->
-                                val active = !tracksState.subtitlesDisabled && track.isSelected
-                                TvFilterChip(
-                                    label = if (active) "✓ ${track.label}" else track.label,
-                                    selected = active,
-                                    accentColor = EraTvColors.WarningAmber,
-                                    onClick = { onSelectSubtitle(track) },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                    } else {
+                        items(tracksState.audioTracks, key = { it.id }) { track ->
+                            DrawerOptionRow(
+                                label = track.label,
+                                selected = track.isSelected,
+                                accentColor = EraTvColors.Secondary,
+                                onClick = { onSelectAudio(track) }
+                            )
+                        }
+                    }
+
+                    item(key = "div_subs") {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        HorizontalDivider(color = EraTvColors.Hairline)
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "SUBTITLES",
+                            color = EraTvColors.TextMuted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    item(key = "sub_off") {
+                        DrawerOptionRow(
+                            label = "Off",
+                            selected = tracksState.subtitlesDisabled,
+                            accentColor = EraTvColors.WarningAmber,
+                            onClick = { onSelectSubtitle(null) }
+                        )
+                    }
+
+                    if (tracksState.subtitleTracks.isEmpty()) {
+                        item(key = "empty_subs") {
+                            Text(
+                                text = "No embedded subtitles in this stream",
+                                color = EraTvColors.TextMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                    } else {
+                        items(tracksState.subtitleTracks, key = { it.id }) { track ->
+                            DrawerOptionRow(
+                                label = track.label,
+                                selected = !tracksState.subtitlesDisabled && track.isSelected,
+                                accentColor = EraTvColors.WarningAmber,
+                                onClick = { onSelectSubtitle(track) }
+                            )
                         }
                     }
                 }

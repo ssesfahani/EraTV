@@ -1,7 +1,6 @@
 package com.eratv.shield.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,8 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,6 +40,8 @@ import com.eratv.shield.model.Era
 import com.eratv.shield.model.Genre
 import com.eratv.shield.model.ScheduledProgram
 import com.eratv.shield.model.VirtualChannel
+import com.eratv.shield.ui.components.BroadcastTab
+import com.eratv.shield.ui.components.NetworkLogo
 import com.eratv.shield.ui.theme.EraTvColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -71,88 +70,129 @@ fun EpgGuideOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xEE090B10),
-                        Color(0xF50B0F19),
-                        Color(0xFA090B10)
-                    )
-                )
-            )
-            .padding(horizontal = 36.dp, vertical = 24.dp)
+            .background(EraTvColors.Background)
     ) {
+        // Full-bleed cinematic backdrop for the focused show (top half)
+        val heroImage = previewSlot?.program?.backdropUrl ?: previewSlot?.program?.posterUrl
+        if (heroImage != null) {
+            AsyncImage(
+                model = heroImage,
+                contentDescription = previewSlot?.program?.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(320.dp)
+                    .align(Alignment.TopCenter)
+            )
+            // Cinema gradient scrim fading seamlessly into obsidian
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                Color(0xBB06070A),
+                                Color(0x8806070A),
+                                Color(0xEE06070A),
+                                EraTvColors.Background
+                            )
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color(0xE606070A),
+                                Color(0x9906070A),
+                                Color(0x3306070A)
+                            )
+                        )
+                    )
+            )
+        }
+
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Bar: Branding, Era selector pills, Clock & Settings
+            // Minimalist Top Bar: Wordmark · Era Tabs · Clock & Settings
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 40.dp, vertical = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "ERATV",
-                        color = EraTvColors.Secondary,
-                        fontSize = 24.sp,
+                        color = Color.White,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 2.sp
+                        letterSpacing = 3.sp
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = state.selectedEra.tagline,
-                        color = EraTvColors.TextSecondary,
-                        fontSize = 13.sp
-                    )
+                    Spacer(modifier = Modifier.width(24.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Era.entries.forEach { era ->
+                            BroadcastTab(
+                                label = era.shortLabel,
+                                selected = era == state.selectedEra,
+                                accentColor = Color(era.accentHex),
+                                onClick = { onSelectEra(era) }
+                            )
+                        }
+                    }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Era.entries.forEach { era ->
-                        TvFilterChip(
-                            label = era.shortLabel,
-                            selected = era == state.selectedEra,
-                            accentColor = Color(era.accentHex),
-                            onClick = { onSelectEra(era) }
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    TvFilterChip(
+                    BroadcastTab(
                         label = "Settings",
                         selected = false,
-                        accentColor = EraTvColors.Primary,
+                        accentColor = EraTvColors.Secondary,
                         onClick = onOpenSettings
                     )
-
-                    TvFilterChip(
-                        label = "Watch",
-                        selected = false,
-                        accentColor = EraTvColors.SuccessGreen,
-                        onClick = onCloseGuide
-                    )
-
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
                         text = timeFormatter.format(Date(state.nowMs)),
                         color = EraTvColors.TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            // Editorial Hero Info Area (borderless, floating directly over backdrop)
+            HeroProgramDetails(
+                channel = focusedChannel,
+                slot = previewSlot,
+                nowMs = state.nowMs,
+                hasAddon = state.settings.hasStremioAddon,
+                timeFormatter = timeFormatter,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+                    .padding(horizontal = 40.dp)
+            )
 
-            // Genre Filter Row
+            // Genre Filter Bar with hairline divider
+            HorizontalDivider(color = EraTvColors.Hairline, thickness = 1.dp)
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 contentPadding = PaddingValues(end = 16.dp)
             ) {
                 items(Genre.entries) { genre ->
-                    TvFilterChip(
+                    BroadcastTab(
                         label = genre.label,
                         selected = genre == state.selectedGenre,
                         accentColor = Color(state.selectedEra.accentHex),
@@ -160,25 +200,12 @@ fun EpgGuideOverlay(
                     )
                 }
             }
+            HorizontalDivider(color = EraTvColors.Hairline, thickness = 1.dp)
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Highlighted Channel / Program Preview Header
-            EpgPreviewBanner(
-                channel = focusedChannel,
-                slot = previewSlot,
-                nowMs = state.nowMs,
-                hasAddon = state.settings.hasStremioAddon,
-                timeFormatter = timeFormatter
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // EPG Grid: Channels + Live & Upcoming Timeline
+            // Architectural Edge-to-Edge Broadcast EPG Grid
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 items(state.visibleChannels, key = { it.id }) { channel ->
                     val schedule = state.schedulesByChannelId[channel.id]
@@ -200,6 +227,7 @@ fun EpgGuideOverlay(
                         onFocused = { focusedChannel = channel },
                         onClick = { onTuneChannel(channel) }
                     )
+                    HorizontalDivider(color = EraTvColors.Hairline, thickness = 1.dp)
                 }
             }
         }
@@ -207,95 +235,72 @@ fun EpgGuideOverlay(
 }
 
 @Composable
-private fun EpgPreviewBanner(
+private fun HeroProgramDetails(
     channel: VirtualChannel?,
     slot: ScheduledProgram?,
     nowMs: Long,
     hasAddon: Boolean,
-    timeFormatter: SimpleDateFormat
+    timeFormatter: SimpleDateFormat,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(112.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(EraTvColors.Surface)
-            .border(1.dp, EraTvColors.Border, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.Center
     ) {
-        val imageUrl = slot?.program?.backdropUrl ?: slot?.program?.posterUrl
-        if (imageUrl != null) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = slot?.program?.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .width(150.dp)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(10.dp))
-            )
-            Spacer(modifier = Modifier.width(16.dp))
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (channel != null) {
-                    Text(
-                        text = "CH ${channel.number} · ${channel.name}",
-                        color = Color(channel.accentHex),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                }
-                if (slot != null) {
-                    Text(
-                        text = "${timeFormatter.format(Date(slot.startTimeMs))} – ${timeFormatter.format(Date(slot.endTimeMs))}",
-                        color = EraTvColors.TextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = slot?.program?.title ?: channel?.name ?: "Select a channel",
-                color = EraTvColors.TextPrimary,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = slot?.program?.let { "${it.displaySubtitle}  —  ${it.overview}" }
-                    ?: channel?.description.orEmpty(),
-                color = EraTvColors.TextSecondary,
-                fontSize = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        if (!hasAddon) {
-            Spacer(modifier = Modifier.width(16.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0x33F59E0B))
-                    .border(1.dp, EraTvColors.WarningAmber, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (channel != null) {
+                NetworkLogo(channel = channel, height = 20.dp, maxWidth = 64.dp)
                 Text(
-                    text = "Add Stremio/TorBox\nURL in Settings to play",
+                    text = "${channel.number}  ·  ${channel.name.uppercase()}",
+                    color = Color(channel.accentHex),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+            }
+            if (slot != null) {
+                Text(
+                    text = "${timeFormatter.format(Date(slot.startTimeMs))} – ${timeFormatter.format(Date(slot.endTimeMs))}",
+                    color = EraTvColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            if (!hasAddon) {
+                Text(
+                    text = "·  Configure TorBox in Settings to stream",
                     color = EraTvColors.WarningAmber,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        Text(
+            text = slot?.program?.title ?: channel?.name ?: "Select a channel",
+            color = EraTvColors.TextPrimary,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = slot?.program?.let {
+                if (it.overview.isNotBlank()) "${it.displaySubtitle}   —   ${it.overview}" else it.displaySubtitle
+            } ?: channel?.description.orEmpty(),
+            color = EraTvColors.TextSecondary,
+            fontSize = 13.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(0.75f)
+        )
     }
 }
 
@@ -316,190 +321,174 @@ private fun EpgChannelRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(74.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(68.dp)
             .background(
                 when {
-                    isFocused -> Color(0xFF232D44)
-                    isCurrentlyTuned -> Color(0xFF172034)
-                    else -> EraTvColors.Surface
+                    isFocused -> Color(0x22FFFFFF)
+                    isCurrentlyTuned -> Color(0x0DFFFFFF)
+                    else -> Color.Transparent
                 }
-            )
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = if (isFocused) accent else EraTvColors.Border,
-                shape = RoundedCornerShape(12.dp)
             )
             .onFocusChanged {
                 isFocused = it.isFocused
                 if (it.isFocused) onFocused()
             }
             .focusable()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .clickable(onClick = onClick),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Left Channel Badge
+        // Left Focus / Active Accent Bar (3dp razor edge, zero rounded box)
         Box(
             modifier = Modifier
-                .width(5.dp)
+                .width(4.dp)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(4.dp))
-                .background(accent)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Column(modifier = Modifier.width(195.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "${channel.number}",
-                    color = accent,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Black
+                .background(
+                    when {
+                        isFocused -> accent
+                        isCurrentlyTuned -> accent.copy(alpha = 0.5f)
+                        else -> Color.Transparent
+                    }
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+        )
+
+        // Channel Column: Number + Real Network Logo + Channel Name
+        Row(
+            modifier = Modifier
+                .width(248.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${channel.number}",
+                color = if (isFocused) Color.White else EraTvColors.TextMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.width(34.dp)
+            )
+            NetworkLogo(
+                channel = channel,
+                height = 20.dp,
+                maxWidth = 54.dp,
+                alpha = if (isFocused || isCurrentlyTuned) 1f else 0.85f
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = channel.callSign,
-                    color = EraTvColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    text = channel.name,
+                    color = if (isFocused) Color.White else EraTvColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = if (isFocused || isCurrentlyTuned) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (isCurrentlyTuned) {
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "LIVE",
+                        text = "ON AIR",
                         color = EraTvColors.LiveRed,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
                     )
                 }
             }
-            Text(
-                text = channel.name,
-                color = EraTvColors.TextPrimary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
 
-        Spacer(modifier = Modifier.width(12.dp))
+        // Hairline vertical divider between channel list and schedule
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(EraTvColors.Hairline)
+        )
 
-        // Timeline Slots
+        // Timeline Slots (clean flat columns separated by vertical hairlines)
         if (isLoading && slots.isEmpty()) {
             Text(
                 text = "Loading ${channel.era.displayName} schedule…",
-                color = EraTvColors.TextSecondary,
-                fontSize = 13.sp
+                color = EraTvColors.TextMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
         } else if (slots.isEmpty()) {
             Text(
-                text = "No schedule loaded yet",
-                color = EraTvColors.TextSecondary,
-                fontSize = 13.sp
+                text = "Schedule unavailable",
+                color = EraTvColors.TextMuted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
         } else {
-            Row(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Row(modifier = Modifier.weight(1f).fillMaxHeight()) {
                 slots.forEachIndexed { idx, slot ->
                     val isLive = idx == 0
-                    val weight = if (isLive) 1.45f else 1f
-                    Column(
+                    val weight = if (isLive) 1.5f else 1f
+                    Box(
                         modifier = Modifier
                             .weight(weight)
                             .fillMaxHeight()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isLive) Color(0xFF1F2B42) else Color(0xFF111622))
-                            .border(
-                                width = 1.dp,
-                                color = if (isLive) accent.copy(alpha = 0.65f) else Color(0xFF222A3B),
-                                shape = RoundedCornerShape(8.dp)
+                            .background(
+                                if (isLive && !isFocused) Color(0x09FFFFFF) else Color.Transparent
                             )
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.Center
+                        ) {
                             Text(
                                 text = slot.program.title,
-                                color = EraTvColors.TextPrimary,
+                                color = if (isLive || isFocused) EraTvColors.TextPrimary else EraTvColors.TextSecondary,
                                 fontSize = 13.sp,
-                                fontWeight = if (isLive) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (isLive) {
                                     slot.program.displaySubtitle
                                 } else {
-                                    "${timeFormatter.format(Date(slot.startTimeMs))} · ${slot.program.displaySubtitle}"
+                                    "${timeFormatter.format(Date(slot.startTimeMs))}  ·  ${slot.program.displaySubtitle}"
                                 },
-                                color = EraTvColors.TextSecondary,
+                                color = EraTvColors.TextMuted,
                                 fontSize = 11.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+
+                        // Subtle 2dp live progress line along the bottom edge of the live slot
                         if (isLive) {
-                            LinearProgressIndicator(
-                                progress = { slot.progressFraction(nowMs) },
+                            val progress = slot.progressFraction(nowMs)
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(3.dp)
-                                    .clip(RoundedCornerShape(2.dp)),
-                                color = accent,
-                                trackColor = Color(0xFF0E1420)
+                                    .height(2.dp)
+                                    .align(Alignment.BottomStart)
+                                    .background(Color(0x18FFFFFF))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(progress)
+                                        .fillMaxHeight()
+                                        .background(accent)
+                                )
+                            }
+                        }
+
+                        // Vertical hairline between slots
+                        if (idx < slots.lastIndex) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .align(Alignment.CenterEnd)
+                                    .background(EraTvColors.Hairline)
                             )
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-fun TvFilterChip(
-    label: String,
-    selected: Boolean,
-    accentColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isFocused by remember { mutableStateOf(false) }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                when {
-                    selected -> accentColor
-                    isFocused -> Color(0xFF27324A)
-                    else -> EraTvColors.SurfaceElevated
-                }
-            )
-            .border(
-                width = if (isFocused) 2.dp else 1.dp,
-                color = when {
-                    isFocused -> Color.White
-                    selected -> accentColor
-                    else -> EraTvColors.Border
-                },
-                shape = RoundedCornerShape(20.dp)
-            )
-            .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            color = if (selected) Color(0xFF090B10) else EraTvColors.TextPrimary,
-            fontSize = 13.sp,
-            fontWeight = if (selected || isFocused) FontWeight.Bold else FontWeight.Medium
-        )
     }
 }

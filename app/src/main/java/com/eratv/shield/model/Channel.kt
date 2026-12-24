@@ -23,7 +23,9 @@ data class VirtualChannel(
     val accentHex: Long,
     val tmdbNetworkIds: List<Int> = emptyList(),
     val tmdbTvGenreOverride: List<Int>? = null,
-    val tmdbMovieGenreOverride: List<Int>? = null
+    val tmdbMovieGenreOverride: List<Int>? = null,
+    val logoUrl: String? = null,
+    val tintLogoWhite: Boolean = true
 ) {
     fun matchesGenre(filter: Genre): Boolean {
         if (filter == Genre.ALL) return true
@@ -35,9 +37,11 @@ data class VirtualChannel(
 }
 
 /**
- * Verified TMDB TV Network IDs for authentic era-accurate channel lineups.
+ * Verified TMDB TV Network IDs and official transparent PNG logos.
  */
 private object TmdbNetworks {
+    private const val LOGO_BASE = "https://image.tmdb.org/t/p/w300"
+
     const val ABC = 2
     const val NBC = 6
     const val NICKELODEON = 13
@@ -46,17 +50,65 @@ private object TmdbNetworks {
     const val FOX = 19
     const val THE_WB = 21
     const val MTV = 33
+    const val TNT = 41
     const val COMEDY_CENTRAL = 47
     const val HBO = 49
     const val DISNEY_CHANNEL = 54
     const val CARTOON_NETWORK = 56
+    const val DISCOVERY = 64
+    const val TBS = 68
     const val SYFY = 77
     const val ADULT_SWIM = 80
     const val FX = 88
     const val AMC = 174
     const val NETFLIX = 213
+    const val CINEMAX = 359
     const val HULU = 453
+    const val CRUNCHYROLL = 1112
     const val APPLE_TV = 2552
+
+    data class LogoSpec(val url: String, val tintWhite: Boolean)
+
+    private val logosByNetworkId = mapOf(
+        ABC to LogoSpec("$LOGO_BASE/2uy2ZWcplrSObIyt4x0Y9rkG6qO.png", tintWhite = true),
+        NBC to LogoSpec("$LOGO_BASE/cm111bsDVlYaC1foL0itvEI4yLG.png", tintWhite = false),
+        NICKELODEON to LogoSpec("$LOGO_BASE/aYkLXz4dxHgOrFNH7Jv7Cpy56Ms.png", tintWhite = false),
+        PBS to LogoSpec("$LOGO_BASE/4Fn4eQmEmJZ9YWjiIhZ6cF1QHAi.png", tintWhite = true),
+        CBS to LogoSpec("$LOGO_BASE/wju8KhOUsR5y4bH9p3Jc50hhaLO.png", tintWhite = true),
+        FOX to LogoSpec("$LOGO_BASE/1DSpHrWyOORkL9N2QHX7Adt31mQ.png", tintWhite = true),
+        THE_WB to LogoSpec("$LOGO_BASE/9GlDHjQj9c2dkfARCR3zlH87R66.png", tintWhite = false),
+        MTV to LogoSpec("$LOGO_BASE/w4qtv7xBkSVsbOQdSzjUjlyOuSr.png", tintWhite = false),
+        TNT to LogoSpec("$LOGO_BASE/6ISsKwa2XUhSC6oBtHZjYf6xFqv.png", tintWhite = true),
+        COMEDY_CENTRAL to LogoSpec("$LOGO_BASE/6ooPjtXufjsoskdJqj6pxuvHEno.png", tintWhite = true),
+        HBO to LogoSpec("$LOGO_BASE/tuomPhY2UtuPTqqFnKMVHvSb724.png", tintWhite = true),
+        DISNEY_CHANNEL to LogoSpec("$LOGO_BASE/9AxUB1RdRnm0r5ki8Thb69Jo9Ma.png", tintWhite = false),
+        CARTOON_NETWORK to LogoSpec("$LOGO_BASE/c5OC6oVCg6QP4eqzW6XIq17CQjI.png", tintWhite = true),
+        DISCOVERY to LogoSpec("$LOGO_BASE/tmttRFo2OiXQD0EHMxxlw8EzUuZ.png", tintWhite = true),
+        TBS to LogoSpec("$LOGO_BASE/65r0kR6MfOBYF0gEQsJGM6v5fEG.png", tintWhite = true),
+        SYFY to LogoSpec("$LOGO_BASE/iYfrkobwDhTOFJ4AXYPSLIEeaAT.png", tintWhite = true),
+        ADULT_SWIM to LogoSpec("$LOGO_BASE/tHZPHOLc6iF27G34cAZGPsMtMSy.png", tintWhite = true),
+        FX to LogoSpec("$LOGO_BASE/aexGjtcs42DgRtZh7zOxayiry4J.png", tintWhite = true),
+        AMC to LogoSpec("$LOGO_BASE/pmvRmATOCaDykE6JrVoeYxlFHw3.png", tintWhite = true),
+        NETFLIX to LogoSpec("$LOGO_BASE/wwemzKWzjKYJFfCeiB57q3r4Bcm.png", tintWhite = false),
+        CINEMAX to LogoSpec("$LOGO_BASE/6mSHSquNpfLgDdv6VnOOvC5Uz2h.png", tintWhite = true),
+        HULU to LogoSpec("$LOGO_BASE/pqUTCleNUiTLAVlelGxUgWn1ELh.png", tintWhite = false),
+        CRUNCHYROLL to LogoSpec("$LOGO_BASE/qqyXcZlJQKlRmAD1TCKV7mGLQlt.png", tintWhite = false),
+        APPLE_TV to LogoSpec("$LOGO_BASE/bngHRFi794mnMq34gfVcm9nDxN1.png", tintWhite = true)
+    )
+
+    fun logoFor(networkIds: List<Int>, callSign: String): LogoSpec? {
+        networkIds.firstOrNull()?.let { id -> logosByNetworkId[id]?.let { return it } }
+        return when (callSign.uppercase()) {
+            "HBO" -> logosByNetworkId[HBO]
+            "TNT" -> logosByNetworkId[TNT]
+            "MAX" -> logosByNetworkId[CINEMAX]
+            "TBS" -> logosByNetworkId[TBS]
+            "DISC" -> logosByNetworkId[DISCOVERY]
+            "CR" -> logosByNetworkId[CRUNCHYROLL]
+            "SYFY", "SCIFI" -> logosByNetworkId[SYFY]
+            else -> null
+        }
+    }
 }
 
 object ChannelDirectory {
@@ -187,21 +239,26 @@ object ChannelDirectory {
         tmdbNetworkIds: List<Int> = emptyList(),
         tmdbTvGenreOverride: List<Int>? = null,
         tmdbMovieGenreOverride: List<Int>? = null
-    ): VirtualChannel = VirtualChannel(
-        id = id,
-        number = number,
-        callSign = callSign,
-        name = name,
-        description = description,
-        era = era,
-        primaryGenre = primaryGenre,
-        genres = genres,
-        mediaFormat = mediaFormat,
-        accentHex = accentHex,
-        tmdbNetworkIds = tmdbNetworkIds,
-        tmdbTvGenreOverride = tmdbTvGenreOverride,
-        tmdbMovieGenreOverride = tmdbMovieGenreOverride
-    )
+    ): VirtualChannel {
+        val logoSpec = TmdbNetworks.logoFor(tmdbNetworkIds, callSign)
+        return VirtualChannel(
+            id = id,
+            number = number,
+            callSign = callSign,
+            name = name,
+            description = description,
+            era = era,
+            primaryGenre = primaryGenre,
+            genres = genres,
+            mediaFormat = mediaFormat,
+            accentHex = accentHex,
+            tmdbNetworkIds = tmdbNetworkIds,
+            tmdbTvGenreOverride = tmdbTvGenreOverride,
+            tmdbMovieGenreOverride = tmdbMovieGenreOverride,
+            logoUrl = logoSpec?.url,
+            tintLogoWhite = logoSpec?.tintWhite ?: true
+        )
+    }
 
     fun allChannels(): List<VirtualChannel> = Era.entries.flatMap { channelsFor(it) }
 

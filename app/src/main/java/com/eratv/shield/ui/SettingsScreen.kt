@@ -1,7 +1,6 @@
 package com.eratv.shield.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,10 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -25,8 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +32,7 @@ import com.eratv.shield.data.stremio.AddonTestResult
 import com.eratv.shield.model.AnimeAudioPreference
 import com.eratv.shield.model.PreferredQuality
 import com.eratv.shield.model.SubtitlePreference
+import com.eratv.shield.ui.components.BroadcastActionButton
 import com.eratv.shield.ui.theme.EraTvColors
 
 @Composable
@@ -73,15 +72,16 @@ fun SettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xF5090B10))
-            .padding(horizontal = 48.dp, vertical = 28.dp)
+            .background(EraTvColors.Background)
+            .padding(horizontal = 56.dp, vertical = 32.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -89,48 +89,51 @@ fun SettingsScreen(
             ) {
                 Column {
                     Text(
-                        text = "EraTV Settings",
+                        text = "SETTINGS",
                         color = EraTvColors.TextPrimary,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Connect your Stremio + TorBox addon and optional TMDB metadata key.",
+                        text = "Stremio + TorBox stream source, TMDB metadata, and playback defaults.",
                         color = EraTvColors.TextSecondary,
-                        fontSize = 14.sp
+                        fontSize = 13.sp
                     )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Save & Apply",
                         selected = true,
                         accentColor = EraTvColors.SuccessGreen,
                         onClick = { onSave(stremioUrl, tmdbKey, quality, animeAudio, subtitles, showWatermark) }
                     )
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Back",
-                        selected = false,
-                        accentColor = EraTvColors.Border,
                         onClick = onBack
                     )
                 }
             }
 
-            // Stremio + TorBox Addon URL
-            SettingsCard(
-                title = "Stremio + TorBox Addon URL",
-                subtitle = "Paste your TorBox official Stremio addon URL (https://stremio.torbox.app/...) or a Torrentio/Comet URL configured with your TorBox API key. Both manifest.json and base URLs are accepted."
+            HorizontalDivider(color = EraTvColors.Hairline)
+
+            // Section 1: Stremio + TorBox Addon
+            SettingsSection(
+                label = "STREMIO + TORBOX ADDON URL",
+                description = "Torrentio, Comet, or AIOStreams manifest URL configured with your TorBox API key."
             ) {
                 OutlinedTextField(
                     value = stremioUrl,
                     onValueChange = { stremioUrl = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    shape = RectangleShape,
                     placeholder = {
                         Text(
-                            text = "https://stremio.torbox.app/<your-token>/manifest.json",
-                            color = EraTvColors.TextSecondary
+                            text = "https://torrentio.strem.fun/torbox=<key>/manifest.json",
+                            color = EraTvColors.TextMuted
                         )
                     },
                     colors = OutlinedTextFieldDefaults.colors(
@@ -145,18 +148,15 @@ fun SettingsScreen(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    TvFilterChip(
-                        label = if (state.isTestingAddon) "Testing..." else "Test Addon Connection",
-                        selected = false,
-                        accentColor = EraTvColors.Secondary,
+                    BroadcastActionButton(
+                        label = if (state.isTestingAddon) "Testing…" else "Test Connection",
                         onClick = { onTestAddon(stremioUrl) }
                     )
-
                     when (val test = state.addonTestResult) {
                         is AddonTestResult.Success -> Text(
-                            text = "Connected: ${test.name} v${test.version}",
+                            text = "Connected  ·  ${test.name} v${test.version}",
                             color = EraTvColors.SuccessGreen,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -171,42 +171,46 @@ fun SettingsScreen(
                 }
             }
 
-            // TMDB API Key
-            SettingsCard(
-                title = "TMDB API Key or Read Access Token (Optional)",
-                subtitle = "Enables full 1970s–2020s decade discovery, anime filtering, and exact episode runtimes. Leave blank to use Stremio's built-in Cinemeta catalog automatically."
+            HorizontalDivider(color = EraTvColors.Hairline)
+
+            // Section 2: TMDB API Key
+            SettingsSection(
+                label = "TMDB API KEY (OPTIONAL)",
+                description = "Powers real TV networks (Nickelodeon, Cartoon Network, HBO, Adult Swim) and exact episode runtimes. Falls back to Cinemeta if blank."
             ) {
                 OutlinedTextField(
                     value = tmdbKey,
                     onValueChange = { tmdbKey = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                    shape = RectangleShape,
                     placeholder = {
                         Text(
-                            text = "Paste TMDB v3 API Key or v4 Bearer Token",
-                            color = EraTvColors.TextSecondary
+                            text = "Paste TMDB v3 API key or v4 Bearer token",
+                            color = EraTvColors.TextMuted
                         )
                     },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = EraTvColors.TextPrimary,
                         unfocusedTextColor = EraTvColors.TextPrimary,
-                        focusedBorderColor = EraTvColors.Primary,
+                        focusedBorderColor = EraTvColors.Secondary,
                         unfocusedBorderColor = EraTvColors.Border
                     )
                 )
             }
 
-            // Quality & Playback Preferences
-            SettingsCard(
-                title = "Playback & Display Preferences",
-                subtitle = "Choose your preferred stream resolution for TorBox instant streams and retro TV overlay options."
+            HorizontalDivider(color = EraTvColors.Hairline)
+
+            // Section 3: Playback & Language Preferences
+            SettingsSection(
+                label = "PLAYBACK & LANGUAGE",
+                description = "Defaults for TorBox quality, anime audio tracks, and subtitles (also switchable live via OK → Audio & Subs)."
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Text("Stream Quality", color = EraTvColors.TextMuted, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PreferredQuality.entries.forEach { q ->
-                        TvFilterChip(
+                        BroadcastActionButton(
                             label = q.label,
                             selected = q == quality,
                             accentColor = EraTvColors.Secondary,
@@ -217,18 +221,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = "Anime Audio Default (You can also switch live anytime via OK → Audio & Subs)",
-                    color = EraTvColors.TextSecondary,
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Text("Anime Audio Default", color = EraTvColors.TextMuted, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AnimeAudioPreference.entries.forEach { pref ->
-                        TvFilterChip(
+                        BroadcastActionButton(
                             label = pref.label,
                             selected = pref == animeAudio,
                             accentColor = Color(0xFFEC4899),
@@ -239,18 +236,11 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Text(
-                    text = "Default Subtitles",
-                    color = EraTvColors.TextSecondary,
-                    fontSize = 12.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Text("Default Subtitles", color = EraTvColors.TextMuted, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SubtitlePreference.entries.forEach { pref ->
-                        TvFilterChip(
+                        BroadcastActionButton(
                             label = pref.label,
                             selected = pref == subtitles,
                             accentColor = EraTvColors.WarningAmber,
@@ -259,78 +249,52 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    TvFilterChip(
-                        label = if (showWatermark) "Channel Watermark: ON" else "Channel Watermark: OFF",
+                    BroadcastActionButton(
+                        label = if (showWatermark) "Network Logo Bug: ON" else "Network Logo Bug: OFF",
                         selected = showWatermark,
-                        accentColor = EraTvColors.Primary,
+                        accentColor = EraTvColors.Secondary,
                         onClick = { showWatermark = !showWatermark }
                     )
-
-                    TvFilterChip(
+                    BroadcastActionButton(
                         label = "Clear Catalog Cache",
-                        selected = false,
-                        accentColor = EraTvColors.WarningAmber,
                         onClick = onClearCache
                     )
-
                     state.cacheClearedMessage?.let { msg ->
                         Text(
                             text = msg,
                             color = EraTvColors.WarningAmber,
-                            fontSize = 13.sp
+                            fontSize = 12.sp
                         )
                     }
                 }
-            }
-
-            // Shield TV Tip
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF131B2C))
-                    .border(1.dp, EraTvColors.Border, RoundedCornerShape(12.dp))
-                    .padding(14.dp)
-            ) {
-                Text(
-                    text = "Shield TV Tip: To paste long Stremio/TorBox URLs without typing on the remote, use the NVIDIA Shield TV mobile app keyboard or run: adb shell input text \"<url>\"",
-                    color = EraTvColors.TextSecondary,
-                    fontSize = 13.sp
-                )
             }
         }
     }
 }
 
 @Composable
-private fun SettingsCard(
-    title: String,
-    subtitle: String,
+private fun SettingsSection(
+    label: String,
+    description: String,
     content: @Composable () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(EraTvColors.Surface)
-            .border(1.dp, EraTvColors.Border, RoundedCornerShape(14.dp))
-            .padding(18.dp)
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = title,
-            color = EraTvColors.TextPrimary,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold
+            text = label,
+            color = EraTvColors.Secondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.4.sp
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = subtitle,
+            text = description,
             color = EraTvColors.TextSecondary,
             fontSize = 13.sp
         )
