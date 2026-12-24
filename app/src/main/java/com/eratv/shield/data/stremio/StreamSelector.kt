@@ -1,5 +1,6 @@
 package com.eratv.shield.data.stremio
 
+import com.eratv.shield.model.AnimeAudioPreference
 import com.eratv.shield.model.PreferredQuality
 
 data class RawStremioStream(
@@ -21,18 +22,19 @@ data class ResolvedStream(
 
 /**
  * Filters and ranks streams returned by a Stremio addon configured with TorBox.
- * Prioritizes direct HTTPS cached/instant TorBox streams matching the user's quality preference.
+ * Prioritizes direct HTTPS cached/instant TorBox streams matching quality & language preferences.
  */
 object StreamSelector {
 
     private val cachedMarkers = listOf("tb+", "⚡", "instant", "cached", "your media", "[tb+]")
     private val uncachedMarkers = listOf("tb download", "uncached", "⏳", "download only", "queued")
 
-    private val englishMarkers = listOf(
-        "🇬🇧", "🇺🇸", "english", "eng", "dual audio", "dual-audio", "eng dub", "english dub"
-    )
+    private val dualAudioMarkers = listOf("dual audio", "dual-audio", "dualaudio", "multi-audio", "multi audio")
+    private val englishMarkers = listOf("🇬🇧", "🇺🇸", "english", " eng ", "[eng]", "(eng)", "eng dub", "english dub")
+    private val japaneseMarkers = listOf("🇯🇵", "japanese", " jpn ", " jap ", "subbed", "eng sub")
 
-    private val foreignOnlyMarkers = listOf(
+    // Non-English dubs we want to avoid unless explicitly Dual Audio / English
+    private val otherForeignMarkers = listOf(
         "🇫🇷", "french", "truefrench", "vff", "vfq", "vostfr", " vf ",
         "🇪🇸", "spanish", "castellano", "latino", "español",
         "🇮🇹", "italian", " ita ",
@@ -43,13 +45,14 @@ object StreamSelector {
         "🇹🇷", "turkish",
         "🇮🇳", "hindi",
         "🇨🇳", "mandarin",
-        "🇰🇷", "korean",
-        "🇯🇵"
+        "🇰🇷", "korean"
     )
 
     fun rankStreams(
         rawStreams: List<RawStremioStream>,
-        preferredQuality: PreferredQuality
+        preferredQuality: PreferredQuality,
+        isAnime: Boolean = false,
+        animeAudioPreference: AnimeAudioPreference = AnimeAudioPreference.JAPANESE_SUB
     ): List<ResolvedStream> {
         return rawStreams
             .filter { stream ->
@@ -61,17 +64,25 @@ object StreamSelector {
                 val height = detectResolutionHeight(combined)
                 val cached = isCachedStream(combined)
                 val uncached = isUncachedStream(combined)
-                val hasEnglish = isEnglishTagged(combined)
-                val hasForeignOnly = isForeignTagged(combined) && !hasEnglish
+                val isDual = dualAudioMarkers.any { combined.contains(it) }
+                val hasEnglish = isDual || englishMarkers.any { combined.contains(it) }
+                val hasJapanese = isDual || japaneseMarkers.any { combined.contains(it) }
+                val hasOtherForeign = otherForeignMarkers.any { combined.contains(it) }
+
                 val score = computeScore(
                     height = height,
                     isCached = cached,
                     isUncached = uncached,
+                    isAnime = isAnime,
+                    animeAudioPreference = animeAudioPreference,
+                    isDual = isDual,
                     hasEnglish = hasEnglish,
-                    hasForeignOnly = hasForeignOnly,
+                    hasJapanese = hasJapanese,
+                    hasOtherForeign = hasOtherForeign,
                     notWebReady = stream.notWebReady,
                     preferred = preferredQuality
                 )
+
                 val resolved = ResolvedStream(
                     url = stream.url!!.trim(),
                     label = buildDisplayLabel(stream),
@@ -99,32 +110,51 @@ object StreamSelector {
     private fun isUncachedStream(lowerText: String): Boolean =
         uncachedMarkers.any { lowerText.contains(it) }
 
-    private fun isEnglishTagged(lowerText: String): Boolean =
-        englishMarkers.any { lowerText.contains(it) }
-
-    private fun isForeignTagged(lowerText: String): Boolean =
-        foreignOnlyMarkers.any { lowerText.contains(it) }
-
     private fun computeScore(
         height: Int,
         isCached: Boolean,
         isUncached: Boolean,
+        isAnime: Boolean,
+        animeAudioPreference: AnimeAudioPreference,
+        isDual: Boolean,
         hasEnglish: Boolean,
-        hasForeignOnly: Boolean,
+        hasJapanese: Boolean,
+        hasOtherForeign: Boolean,
         notWebReady: Boolean,
         preferred: PreferredQuality
     ): Int {
         var score = 0
         if (isCached) score += 500
         if (isUncached) score -= 400
-        if (hasEnglish) score += 350
-        if (hasForeignOnly) score -= 1200 // Never pick a French/Spanish/etc-only release over English
         if (notWebReady) score -= 50
+
+        // Always penalize French/Spanish/Italian/etc.-only releases
+        if (hasOtherForeign && !hasEnglish) {
+            score -= 1200
+        }
+
+        if (isAnime) {
+            // Dual-audio is ideal for anime because you can switch JP/EN live in-player
+            if (isDual) score += 450
+            when (animeAudioPreference) {
+                AnimeAudioPreference.JAPANESE_SUB -> {
+                    if (hasJapanese) score += 320
+                    if (hasEnglish && !isDual) score += 120
+                }
+                AnimeAudioPreference.ENGLISH_DUB -> {
+                    if (hasEnglish) score += 350
+                    if (hasJapanese && !hasEnglish) score -= 150
+                }
+            }
+        } else {
+            if (hasEnglish) score += 350
+            if (hasJapanese && !hasEnglish) score -= 900
+        }
 
         score += when (preferred) {
             PreferredQuality.AUTO -> when (height) {
                 2160 -> 140
-                1080 -> 150 // 1080p starts fastest for live TV channel surfing
+                1080 -> 150
                 720 -> 120
                 else -> 80
             }

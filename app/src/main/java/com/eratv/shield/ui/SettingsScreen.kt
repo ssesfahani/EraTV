@@ -31,13 +31,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.eratv.shield.data.stremio.AddonTestResult
+import com.eratv.shield.model.AnimeAudioPreference
 import com.eratv.shield.model.PreferredQuality
+import com.eratv.shield.model.SubtitlePreference
 import com.eratv.shield.ui.theme.EraTvColors
 
 @Composable
 fun SettingsScreen(
     state: EraTvUiState,
-    onSave: (stremioUrl: String, tmdbKey: String, quality: PreferredQuality, watermark: Boolean) -> Unit,
+    onSave: (
+        stremioUrl: String,
+        tmdbKey: String,
+        quality: PreferredQuality,
+        animeAudio: AnimeAudioPreference,
+        subtitles: SubtitlePreference,
+        watermark: Boolean
+    ) -> Unit,
     onTestAddon: (String) -> Unit,
     onClearCache: () -> Unit,
     onBack: () -> Unit
@@ -50,6 +59,12 @@ fun SettingsScreen(
     }
     var quality by remember(state.settings.preferredQuality) {
         mutableStateOf(state.settings.preferredQuality)
+    }
+    var animeAudio by remember(state.settings.animeAudioPreference) {
+        mutableStateOf(state.settings.animeAudioPreference)
+    }
+    var subtitles by remember(state.settings.subtitlePreference) {
+        mutableStateOf(state.settings.subtitlePreference)
     }
     var showWatermark by remember(state.settings.showChannelWatermark) {
         mutableStateOf(state.settings.showChannelWatermark)
@@ -91,7 +106,7 @@ fun SettingsScreen(
                         label = "Save & Apply",
                         selected = true,
                         accentColor = EraTvColors.SuccessGreen,
-                        onClick = { onSave(stremioUrl, tmdbKey, quality, showWatermark) }
+                        onClick = { onSave(stremioUrl, tmdbKey, quality, animeAudio, subtitles, showWatermark) }
                     )
                     TvFilterChip(
                         label = "Back",
@@ -196,6 +211,50 @@ fun SettingsScreen(
                             selected = q == quality,
                             accentColor = EraTvColors.Secondary,
                             onClick = { quality = q }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "Anime Audio Default (You can also switch live anytime via OK → Audio & Subs)",
+                    color = EraTvColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AnimeAudioPreference.entries.forEach { pref ->
+                        TvFilterChip(
+                            label = pref.label,
+                            selected = pref == animeAudio,
+                            accentColor = Color(0xFFEC4899),
+                            onClick = { animeAudio = pref }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "Default Subtitles",
+                    color = EraTvColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    SubtitlePreference.entries.forEach { pref ->
+                        TvFilterChip(
+                            label = pref.label,
+                            selected = pref == subtitles,
+                            accentColor = EraTvColors.WarningAmber,
+                            onClick = { subtitles = pref }
                         )
                     }
                 }

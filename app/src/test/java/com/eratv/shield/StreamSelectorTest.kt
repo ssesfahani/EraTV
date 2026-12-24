@@ -2,6 +2,7 @@ package com.eratv.shield
 
 import com.eratv.shield.data.stremio.RawStremioStream
 import com.eratv.shield.data.stremio.StreamSelector
+import com.eratv.shield.model.AnimeAudioPreference
 import com.eratv.shield.model.PreferredQuality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,7 +58,12 @@ class StreamSelectorTest {
             )
         )
 
-        val ranked = StreamSelector.rankStreams(raw, PreferredQuality.FHD_1080)
+        val ranked = StreamSelector.rankStreams(
+            rawStreams = raw,
+            preferredQuality = PreferredQuality.FHD_1080,
+            isAnime = true,
+            animeAudioPreference = AnimeAudioPreference.JAPANESE_SUB
+        )
         assertEquals("https://cdn.torbox.app/dbgt-dual-720.mkv", ranked[0].url)
     }
 }

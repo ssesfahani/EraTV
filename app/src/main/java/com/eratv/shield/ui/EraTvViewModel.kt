@@ -9,15 +9,19 @@ import com.eratv.shield.data.metadata.TmdbClient
 import com.eratv.shield.data.settings.SettingsRepository
 import com.eratv.shield.data.stremio.AddonTestResult
 import com.eratv.shield.data.stremio.StremioAddonClient
+import com.eratv.shield.model.AnimeAudioPreference
 import com.eratv.shield.model.AppSettings
 import com.eratv.shield.model.ChannelDirectory
 import com.eratv.shield.model.Era
 import com.eratv.shield.model.Genre
 import com.eratv.shield.model.PreferredQuality
 import com.eratv.shield.model.ScheduledProgram
+import com.eratv.shield.model.SubtitlePreference
 import com.eratv.shield.model.VirtualChannel
 import com.eratv.shield.player.LiveTvPlayerManager
 import com.eratv.shield.player.PlaybackStatus
+import com.eratv.shield.player.PlayerTracksState
+import com.eratv.shield.player.TrackOption
 import com.eratv.shield.scheduler.ChannelSchedule
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -33,6 +37,7 @@ import java.util.concurrent.TimeUnit
 enum class OverlayMode {
     NONE,
     CHANNEL_OSD,
+    TRACK_PICKER,
     EPG_GUIDE,
     SETTINGS
 }
@@ -58,6 +63,7 @@ data class EraTvUiState(
     val nowMs: Long = System.currentTimeMillis(),
     val tuningState: TuningState = TuningState.LoadingCatalog,
     val playbackStatus: PlaybackStatus = PlaybackStatus.Idle,
+    val tracksState: PlayerTracksState = PlayerTracksState(),
     val overlayMode: OverlayMode = OverlayMode.EPG_GUIDE,
     val isTestingAddon: Boolean = false,
     val addonTestResult: AddonTestResult? = null,
@@ -120,6 +126,11 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             playerManager.status.collect { status ->
                 _uiState.update { it.copy(playbackStatus = status) }
+            }
+        }
+        viewModelScope.launch {
+            playerManager.tracksState.collect { tracks ->
+                _uiState.update { it.copy(tracksState = tracks) }
             }
         }
     }
@@ -235,10 +246,13 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
 
             _uiState.update { it.copy(tuningState = TuningState.ResolvingStream(slot.program.title)) }
 
+            val isAnime = channel.primaryGenre == Genre.ANIME
             val streams = stremioAddonClient.resolveStreams(
                 rawAddonUrl = settings.stremioAddonUrl,
                 program = slot.program,
-                preferredQuality = settings.preferredQuality
+                preferredQuality = settings.preferredQuality,
+                isAnime = isAnime,
+                animeAudioPreference = settings.animeAudioPreference
             )
 
             if (streams.isEmpty()) {
@@ -254,7 +268,13 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             _uiState.update { it.copy(tuningState = TuningState.Ready) }
-            playerManager.playScheduledProgram(slot, streams)
+            playerManager.playScheduledProgram(
+                slot = slot,
+                streams = streams,
+                isAnime = isAnime,
+                animeAudioPreference = settings.animeAudioPreference,
+                subtitlePreference = settings.subtitlePreference
+            )
         }
     }
 
@@ -288,10 +308,20 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectAudioTrack(option: TrackOption) {
+        playerManager.selectAudioTrack(option)
+    }
+
+    fun selectSubtitleTrack(option: TrackOption?) {
+        playerManager.selectSubtitleTrack(option)
+    }
+
     fun saveSettings(
         stremioAddonUrl: String,
         tmdbApiKey: String,
         preferredQuality: PreferredQuality,
+        animeAudioPreference: AnimeAudioPreference,
+        subtitlePreference: SubtitlePreference,
         showWatermark: Boolean
     ) {
         viewModelScope.launch {
@@ -299,12 +329,16 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
             settingsRepository.updateStremioAddonUrl(stremioAddonUrl)
             settingsRepository.updateTmdbApiKey(tmdbApiKey)
             settingsRepository.updatePreferredQuality(preferredQuality)
+            settingsRepository.updateAnimeAudioPreference(animeAudioPreference)
+            settingsRepository.updateSubtitlePreference(subtitlePreference)
             settingsRepository.updateShowWatermark(showWatermark)
 
             val updated = _uiState.value.settings.copy(
                 stremioAddonUrl = stremioAddonUrl.trim(),
                 tmdbApiKey = tmdbApiKey.trim(),
                 preferredQuality = preferredQuality,
+                animeAudioPreference = animeAudioPreference,
+                subtitlePreference = subtitlePreference,
                 showChannelWatermark = showWatermark
             )
             _uiState.update { it.copy(settings = updated, overlayMode = OverlayMode.EPG_GUIDE) }

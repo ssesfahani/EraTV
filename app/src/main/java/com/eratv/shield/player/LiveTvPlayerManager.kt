@@ -2,19 +2,25 @@ package com.eratv.shield.player
 
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.eratv.shield.data.stremio.ResolvedStream
+import com.eratv.shield.model.AnimeAudioPreference
 import com.eratv.shield.model.ScheduledProgram
+import com.eratv.shield.model.SubtitlePreference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.OkHttpClient
+import java.util.Locale
 
 sealed interface PlaybackStatus {
     data object Idle : PlaybackStatus
@@ -23,10 +29,36 @@ sealed interface PlaybackStatus {
     data class Error(val message: String) : PlaybackStatus
 }
 
+data class TrackOption(
+    val id: String,
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val languageCode: String?,
+    val isSelected: Boolean
+)
+
+data class PlayerTracksState(
+    val audioTracks: List<TrackOption> = emptyList(),
+    val subtitleTracks: List<TrackOption> = emptyList(),
+    val subtitlesDisabled: Boolean = false
+) {
+    val activeAudioLabel: String
+        get() = audioTracks.firstOrNull { it.isSelected }?.label ?: "Default"
+
+    val activeSubtitleLabel: String
+        get() = if (subtitlesDisabled) {
+            "Off"
+        } else {
+            subtitleTracks.firstOrNull { it.isSelected }?.label ?: "Off"
+        }
+}
+
 /**
  * Manages Media3 ExoPlayer for simulated live TV playback:
  * - Deterministically seeks to (nowMs - slot.startTimeMs) so playback lands at the exact live point.
  * - Automatically falls back across ranked TorBox/Stremio streams on playback errors.
+ * - Exposes live audio & subtitle tracks and supports instant switching without restarting playback.
  * - Signals [onProgramEnded] when a show finishes so the channel seamlessly advances to the next slot.
  */
 @OptIn(UnstableApi::class)
@@ -45,6 +77,9 @@ class LiveTvPlayerManager(
     private val _status = MutableStateFlow<PlaybackStatus>(PlaybackStatus.Idle)
     val status: StateFlow<PlaybackStatus> = _status.asStateFlow()
 
+    private val _tracksState = MutableStateFlow(PlayerTracksState())
+    val tracksState: StateFlow<PlayerTracksState> = _tracksState.asStateFlow()
+
     private var activeSlot: ScheduledProgram? = null
     private var activeStreams: List<ResolvedStream> = emptyList()
     private var currentStreamIndex: Int = 0
@@ -61,12 +96,17 @@ class LiveTvPlayerManager(
                     if (stream != null) {
                         _status.value = PlaybackStatus.Playing(stream)
                     }
+                    refreshTracks(exoPlayer.currentTracks)
                 }
                 Player.STATE_ENDED -> {
                     onProgramEnded()
                 }
                 Player.STATE_IDLE -> Unit
             }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            refreshTracks(tracks)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -84,19 +124,93 @@ class LiveTvPlayerManager(
     }
 
     init {
-        // Always prefer English audio tracks on multi-audio / dual-audio files (e.g. anime MKVs).
-        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
-            .buildUpon()
-            .setPreferredAudioLanguages("en", "eng")
-            .setPreferredTextLanguages("en", "eng")
-            .build()
         exoPlayer.addListener(playerListener)
     }
 
-    fun playScheduledProgram(slot: ScheduledProgram, streams: List<ResolvedStream>) {
+    fun applyLanguagePreferences(
+        isAnime: Boolean,
+        animeAudioPreference: AnimeAudioPreference,
+        subtitlePreference: SubtitlePreference
+    ) {
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+
+        val preferJapanese = isAnime && animeAudioPreference == AnimeAudioPreference.JAPANESE_SUB
+        if (preferJapanese) {
+            builder.setPreferredAudioLanguages("ja", "jpn", "en", "eng")
+        } else {
+            builder.setPreferredAudioLanguages("en", "eng")
+        }
+
+        when (subtitlePreference) {
+            SubtitlePreference.OFF -> {
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            }
+            SubtitlePreference.ALWAYS_ON -> {
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                builder.setPreferredTextLanguages("en", "eng")
+            }
+            SubtitlePreference.AUTO -> {
+                if (preferJapanese) {
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    builder.setPreferredTextLanguages("en", "eng")
+                } else {
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                }
+            }
+        }
+
+        exoPlayer.trackSelectionParameters = builder.build()
+        refreshTracks(exoPlayer.currentTracks)
+    }
+
+    fun selectAudioTrack(option: TrackOption) {
+        val groups = exoPlayer.currentTracks.groups
+        val group = groups.getOrNull(option.groupIndex) ?: return
+        if (group.type != C.TRACK_TYPE_AUDIO) return
+
+        val override = TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex))
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .addOverride(override)
+            .build()
+        refreshTracks(exoPlayer.currentTracks)
+    }
+
+    fun selectSubtitleTrack(option: TrackOption?) {
+        val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+
+        if (option == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val group = exoPlayer.currentTracks.groups.getOrNull(option.groupIndex)
+            if (group != null && group.type == C.TRACK_TYPE_TEXT) {
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                builder.addOverride(
+                    TrackSelectionOverride(group.mediaTrackGroup, listOf(option.trackIndex))
+                )
+            }
+        }
+
+        exoPlayer.trackSelectionParameters = builder.build()
+        refreshTracks(exoPlayer.currentTracks)
+    }
+
+    fun playScheduledProgram(
+        slot: ScheduledProgram,
+        streams: List<ResolvedStream>,
+        isAnime: Boolean,
+        animeAudioPreference: AnimeAudioPreference,
+        subtitlePreference: SubtitlePreference
+    ) {
         activeSlot = slot
         activeStreams = streams
         currentStreamIndex = 0
+
+        applyLanguagePreferences(isAnime, animeAudioPreference, subtitlePreference)
 
         if (streams.isEmpty()) {
             exoPlayer.stop()
@@ -116,7 +230,6 @@ class LiveTvPlayerManager(
             okHttpDataSourceFactory.setDefaultRequestProperties(emptyMap())
         }
 
-        // Recompute live seek offset right before starting so resolution latency is accounted for.
         val liveSeekMs = slot.seekPositionMs(System.currentTimeMillis())
 
         val mediaItem = MediaItem.fromUri(stream.url)
@@ -125,9 +238,86 @@ class LiveTvPlayerManager(
         exoPlayer.playWhenReady = true
     }
 
+    private fun refreshTracks(tracks: Tracks) {
+        val audio = mutableListOf<TrackOption>()
+        val subs = mutableListOf<TrackOption>()
+        val subsDisabled = C.TRACK_TYPE_TEXT in exoPlayer.trackSelectionParameters.disabledTrackTypes
+
+        tracks.groups.forEachIndexed { groupIdx, group ->
+            when (group.type) {
+                C.TRACK_TYPE_AUDIO -> {
+                    for (trackIdx in 0 until group.length) {
+                        if (!group.isTrackSupported(trackIdx)) continue
+                        val fmt = group.getTrackFormat(trackIdx)
+                        audio += TrackOption(
+                            id = "a:$groupIdx:$trackIdx",
+                            groupIndex = groupIdx,
+                            trackIndex = trackIdx,
+                            label = formatTrackLabel(fmt.language, fmt.label, fmt.channelCount, audio.size + 1),
+                            languageCode = fmt.language,
+                            isSelected = group.isTrackSelected(trackIdx)
+                        )
+                    }
+                }
+                C.TRACK_TYPE_TEXT -> {
+                    for (trackIdx in 0 until group.length) {
+                        if (!group.isTrackSupported(trackIdx)) continue
+                        val fmt = group.getTrackFormat(trackIdx)
+                        subs += TrackOption(
+                            id = "s:$groupIdx:$trackIdx",
+                            groupIndex = groupIdx,
+                            trackIndex = trackIdx,
+                            label = formatTrackLabel(fmt.language, fmt.label, -1, subs.size + 1),
+                            languageCode = fmt.language,
+                            isSelected = !subsDisabled && group.isTrackSelected(trackIdx)
+                        )
+                    }
+                }
+            }
+        }
+
+        _tracksState.value = PlayerTracksState(
+            audioTracks = audio,
+            subtitleTracks = subs,
+            subtitlesDisabled = subsDisabled || subs.none { it.isSelected }
+        )
+    }
+
+    private fun formatTrackLabel(
+        languageCode: String?,
+        rawLabel: String?,
+        channelCount: Int,
+        fallbackIndex: Int
+    ): String {
+        val langName = languageCode
+            ?.takeIf { it.isNotBlank() && !it.equals("und", ignoreCase = true) }
+            ?.let { code ->
+                Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
+                    .takeIf { it.isNotBlank() && !it.equals(code, ignoreCase = true) }
+                    ?: code.uppercase(Locale.ENGLISH)
+            }
+
+        val cleanLabel = rawLabel?.trim()?.takeIf { it.isNotBlank() }
+        val base = when {
+            langName != null && cleanLabel != null && !cleanLabel.equals(langName, ignoreCase = true) ->
+                "$langName ($cleanLabel)"
+            langName != null -> langName
+            cleanLabel != null -> cleanLabel
+            else -> "Track $fallbackIndex"
+        }
+
+        return when (channelCount) {
+            6 -> "$base · 5.1"
+            8 -> "$base · 7.1"
+            2 -> "$base · 2.0"
+            else -> base
+        }
+    }
+
     fun stop() {
         exoPlayer.stop()
         _status.value = PlaybackStatus.Idle
+        _tracksState.value = PlayerTracksState()
     }
 
     fun release() {

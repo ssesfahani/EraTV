@@ -11,10 +11,33 @@ enum class PreferredQuality(val id: String, val label: String, val targetHeight:
     }
 }
 
+enum class AnimeAudioPreference(val id: String, val label: String) {
+    ENGLISH_DUB("en_dub", "English Dub"),
+    JAPANESE_SUB("ja_sub", "Japanese + Eng Subs");
+
+    companion object {
+        fun fromId(id: String?): AnimeAudioPreference =
+            entries.firstOrNull { it.id == id } ?: JAPANESE_SUB
+    }
+}
+
+enum class SubtitlePreference(val id: String, val label: String) {
+    AUTO("auto", "Auto (Non-English)"),
+    ALWAYS_ON("on", "Always On (Eng)"),
+    OFF("off", "Off");
+
+    companion object {
+        fun fromId(id: String?): SubtitlePreference =
+            entries.firstOrNull { it.id == id } ?: AUTO
+    }
+}
+
 data class AppSettings(
     val stremioAddonUrl: String = "",
     val tmdbApiKey: String = "",
     val preferredQuality: PreferredQuality = PreferredQuality.FHD_1080,
+    val animeAudioPreference: AnimeAudioPreference = AnimeAudioPreference.JAPANESE_SUB,
+    val subtitlePreference: SubtitlePreference = SubtitlePreference.AUTO,
     val showChannelWatermark: Boolean = true,
     val selectedEra: Era = Era.NINETIES,
     val selectedGenre: Genre = Genre.ALL,

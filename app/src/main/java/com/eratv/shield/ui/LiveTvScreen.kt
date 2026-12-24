@@ -17,8 +17,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.PlayerView
 import com.eratv.shield.player.PlaybackStatus
+import com.eratv.shield.player.PlayerTracksState
+import com.eratv.shield.player.TrackOption
 import com.eratv.shield.ui.theme.EraTvColors
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,6 +65,7 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
         when (state.overlayMode) {
             OverlayMode.SETTINGS -> viewModel.setOverlayMode(OverlayMode.EPG_GUIDE)
             OverlayMode.CHANNEL_OSD -> viewModel.setOverlayMode(OverlayMode.NONE)
+            OverlayMode.TRACK_PICKER -> viewModel.setOverlayMode(OverlayMode.NONE)
             OverlayMode.NONE -> viewModel.setOverlayMode(OverlayMode.EPG_GUIDE)
             OverlayMode.EPG_GUIDE -> {
                 val now = System.currentTimeMillis()
@@ -167,9 +173,20 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
             ChannelInfoOsd(
                 state = state,
                 onOpenGuide = { viewModel.setOverlayMode(OverlayMode.EPG_GUIDE) },
+                onOpenTrackPicker = { viewModel.setOverlayMode(OverlayMode.TRACK_PICKER) },
                 onNextChannel = { viewModel.channelUp() },
                 onOpenSettings = { viewModel.setOverlayMode(OverlayMode.SETTINGS) },
                 modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+
+        // Audio & Subtitle Track Picker Overlay
+        if (state.overlayMode == OverlayMode.TRACK_PICKER) {
+            TrackPickerOverlay(
+                tracksState = state.tracksState,
+                onSelectAudio = viewModel::selectAudioTrack,
+                onSelectSubtitle = viewModel::selectSubtitleTrack,
+                onClose = { viewModel.setOverlayMode(OverlayMode.NONE) }
             )
         }
 
@@ -405,6 +422,7 @@ private fun StatusPill(
 private fun ChannelInfoOsd(
     state: EraTvUiState,
     onOpenGuide: () -> Unit,
+    onOpenTrackPicker: () -> Unit,
     onNextChannel: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -481,6 +499,12 @@ private fun ChannelInfoOsd(
                         modifier = Modifier.focusRequester(guideFocusRequester)
                     )
                     TvFilterChip(
+                        label = "Audio & Subs",
+                        selected = false,
+                        accentColor = EraTvColors.WarningAmber,
+                        onClick = onOpenTrackPicker
+                    )
+                    TvFilterChip(
                         label = "Next Ch",
                         selected = false,
                         accentColor = EraTvColors.Primary,
@@ -537,13 +561,26 @@ private fun ChannelInfoOsd(
 
                 if (nextSlot != null) {
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "UP NEXT at ${timeFmt.format(Date(nextSlot.startTimeMs))}: ${nextSlot.program.title} (${nextSlot.program.displaySubtitle})",
-                        color = EraTvColors.TextSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "UP NEXT at ${timeFmt.format(Date(nextSlot.startTimeMs))}: ${nextSlot.program.title} (${nextSlot.program.displaySubtitle})",
+                            color = EraTvColors.TextSecondary,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Audio: ${state.tracksState.activeAudioLabel} · Subs: ${state.tracksState.activeSubtitleLabel}",
+                            color = EraTvColors.Secondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
             } else {
                 Text(
@@ -551,6 +588,150 @@ private fun ChannelInfoOsd(
                     color = EraTvColors.TextSecondary,
                     fontSize = 14.sp
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackPickerOverlay(
+    tracksState: PlayerTracksState,
+    onSelectAudio: (TrackOption) -> Unit,
+    onSelectSubtitle: (TrackOption?) -> Unit,
+    onClose: () -> Unit
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { firstFocus.requestFocus() }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xCC090B10)),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .width(680.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(EraTvColors.Surface)
+                .border(1.dp, EraTvColors.Border, RoundedCornerShape(18.dp))
+                .padding(24.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Audio & Subtitles",
+                        color = EraTvColors.TextPrimary,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Changes apply live without restarting playback.",
+                        color = EraTvColors.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+                TvFilterChip(
+                    label = "Done",
+                    selected = true,
+                    accentColor = EraTvColors.Secondary,
+                    onClick = onClose,
+                    modifier = Modifier.focusRequester(firstFocus)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // Audio Column
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "AUDIO TRACK",
+                        color = EraTvColors.Secondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (tracksState.audioTracks.isEmpty()) {
+                        Text(
+                            text = "No alternate audio tracks in this stream.",
+                            color = EraTvColors.TextSecondary,
+                            fontSize = 13.sp
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 280.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(tracksState.audioTracks, key = { it.id }) { track ->
+                                TvFilterChip(
+                                    label = if (track.isSelected) "✓ ${track.label}" else track.label,
+                                    selected = track.isSelected,
+                                    accentColor = EraTvColors.Secondary,
+                                    onClick = { onSelectAudio(track) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Subtitles Column
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "SUBTITLES",
+                        color = EraTvColors.WarningAmber,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item(key = "sub_off") {
+                            TvFilterChip(
+                                label = if (tracksState.subtitlesDisabled) "✓ Off" else "Off",
+                                selected = tracksState.subtitlesDisabled,
+                                accentColor = EraTvColors.WarningAmber,
+                                onClick = { onSelectSubtitle(null) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (tracksState.subtitleTracks.isEmpty()) {
+                            item(key = "sub_none") {
+                                Text(
+                                    text = "No embedded subtitles found in this stream.",
+                                    color = EraTvColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(top = 6.dp)
+                                )
+                            }
+                        } else {
+                            items(tracksState.subtitleTracks, key = { it.id }) { track ->
+                                val active = !tracksState.subtitlesDisabled && track.isSelected
+                                TvFilterChip(
+                                    label = if (active) "✓ ${track.label}" else track.label,
+                                    selected = active,
+                                    accentColor = EraTvColors.WarningAmber,
+                                    onClick = { onSelectSubtitle(track) },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

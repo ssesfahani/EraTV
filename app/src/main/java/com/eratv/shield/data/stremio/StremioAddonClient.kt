@@ -1,5 +1,6 @@
 package com.eratv.shield.data.stremio
 
+import com.eratv.shield.model.AnimeAudioPreference
 import com.eratv.shield.model.MediaProgram
 import com.eratv.shield.model.PreferredQuality
 import kotlinx.coroutines.Dispatchers
@@ -69,7 +70,9 @@ class StremioAddonClient(
     suspend fun resolveStreams(
         rawAddonUrl: String,
         program: MediaProgram,
-        preferredQuality: PreferredQuality
+        preferredQuality: PreferredQuality,
+        isAnime: Boolean = false,
+        animeAudioPreference: AnimeAudioPreference = AnimeAudioPreference.JAPANESE_SUB
     ): List<ResolvedStream> = withContext(Dispatchers.IO) {
         val baseUrl = normalizeBaseUrl(rawAddonUrl)
         if (baseUrl.isBlank()) return@withContext emptyList()
@@ -99,7 +102,12 @@ class StremioAddonClient(
             )
         }
 
-        StreamSelector.rankStreams(rawStreams, preferredQuality)
+        StreamSelector.rankStreams(
+            rawStreams = rawStreams,
+            preferredQuality = preferredQuality,
+            isAnime = isAnime,
+            animeAudioPreference = animeAudioPreference
+        )
     }
 }
 
