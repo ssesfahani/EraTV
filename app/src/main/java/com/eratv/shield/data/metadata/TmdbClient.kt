@@ -70,28 +70,23 @@ class TmdbClient(
         maxSeasonsPerShow: Int,
         semaphore: Semaphore
     ): List<MediaProgram> = coroutineScope {
-        val urlBuilder = "$BASE_URL/discover/tv".toHttpUrl().newBuilder()
-            .addQueryParameter("first_air_date.gte", "${channel.era.startYear}-01-01")
-            .addQueryParameter("first_air_date.lte", "${channel.era.endYear}-12-31")
-            .addQueryParameter("sort_by", "vote_count.desc")
-            .addQueryParameter("vote_count.gte", "35")
-            .addQueryParameter("include_adult", "false")
-            .addQueryParameter("page", "1")
+        val hasNetworks = channel.tmdbNetworkIds.isNotEmpty()
+        var discovered = discoverTv(
+            channel = channel,
+            apiKeyOrToken = apiKeyOrToken,
+            useNetworks = hasNetworks,
+            minVotes = if (hasNetworks) 15 else 30
+        ).take(maxShows)
 
-        if (channel.primaryGenre.tmdbTvGenreIds.isNotEmpty()) {
-            urlBuilder.addQueryParameter(
-                "with_genres",
-                channel.primaryGenre.tmdbTvGenreIds.joinToString("|")
-            )
+        // Fallback to decade + genre discovery if a network had sparse TMDB entries for an older decade.
+        if (discovered.size < 2 && hasNetworks) {
+            discovered = discoverTv(
+                channel = channel,
+                apiKeyOrToken = apiKeyOrToken,
+                useNetworks = false,
+                minVotes = 25
+            ).take(maxShows)
         }
-        channel.primaryGenre.originalLanguage?.let { lang ->
-            urlBuilder.addQueryParameter("with_original_language", lang)
-        }
-
-        val discovered = getJson<TmdbDiscoverTvResponse>(urlBuilder.build().toString(), apiKeyOrToken)
-            ?.results
-            .orEmpty()
-            .take(maxShows)
 
         discovered.map { show ->
             async {
@@ -100,6 +95,44 @@ class TmdbClient(
                 }
             }
         }.awaitAll().flatten()
+    }
+
+    private fun discoverTv(
+        channel: VirtualChannel,
+        apiKeyOrToken: String,
+        useNetworks: Boolean,
+        minVotes: Int
+    ): List<TmdbTvSummary> {
+        val urlBuilder = "$BASE_URL/discover/tv".toHttpUrl().newBuilder()
+            .addQueryParameter("first_air_date.gte", "${channel.era.startYear}-01-01")
+            .addQueryParameter("first_air_date.lte", "${channel.era.endYear}-12-31")
+            .addQueryParameter("sort_by", "vote_count.desc")
+            .addQueryParameter("vote_count.gte", minVotes.toString())
+            .addQueryParameter("include_adult", "false")
+            .addQueryParameter("page", "1")
+
+        if (useNetworks && channel.tmdbNetworkIds.isNotEmpty()) {
+            urlBuilder.addQueryParameter(
+                "with_networks",
+                channel.tmdbNetworkIds.joinToString("|")
+            )
+            channel.tmdbTvGenreOverride?.takeIf { it.isNotEmpty() }?.let { genres ->
+                urlBuilder.addQueryParameter("with_genres", genres.joinToString("|"))
+            }
+        } else {
+            val genres = channel.tmdbTvGenreOverride ?: channel.primaryGenre.tmdbTvGenreIds
+            if (genres.isNotEmpty()) {
+                urlBuilder.addQueryParameter("with_genres", genres.joinToString("|"))
+            }
+        }
+
+        channel.primaryGenre.originalLanguage?.let { lang ->
+            urlBuilder.addQueryParameter("with_original_language", lang)
+        }
+
+        return getJson<TmdbDiscoverTvResponse>(urlBuilder.build().toString(), apiKeyOrToken)
+            ?.results
+            .orEmpty()
     }
 
     private fun expandTvShow(
@@ -165,10 +198,11 @@ class TmdbClient(
             .addQueryParameter("include_adult", "false")
             .addQueryParameter("page", "1")
 
-        if (channel.primaryGenre.tmdbMovieGenreIds.isNotEmpty()) {
+        val movieGenres = channel.tmdbMovieGenreOverride ?: channel.primaryGenre.tmdbMovieGenreIds
+        if (movieGenres.isNotEmpty()) {
             urlBuilder.addQueryParameter(
                 "with_genres",
-                channel.primaryGenre.tmdbMovieGenreIds.joinToString("|")
+                movieGenres.joinToString("|")
             )
         }
         channel.primaryGenre.originalLanguage?.let { lang ->

@@ -35,7 +35,7 @@ enum class Genre(
     ),
     COMEDY(
         id = "comedy",
-        label = "Sitcoms & Comedy",
+        label = "Comedy",
         tmdbTvGenreIds = listOf(35),
         tmdbMovieGenreIds = listOf(35),
         cinemetaGenre = "Comedy"
@@ -49,7 +49,7 @@ enum class Genre(
     ),
     SCIFI(
         id = "scifi",
-        label = "Sci-Fi & Fantasy",
+        label = "Sci-Fi",
         tmdbTvGenreIds = listOf(10765, 9648), // Sci-Fi & Fantasy, Mystery
         tmdbMovieGenreIds = listOf(878, 14), // Sci-Fi, Fantasy
         cinemetaGenre = "Sci-Fi"
@@ -63,7 +63,7 @@ enum class Genre(
     ),
     HORROR(
         id = "horror",
-        label = "Horror & Thriller",
+        label = "Horror",
         tmdbTvGenreIds = listOf(9648, 10765),
         tmdbMovieGenreIds = listOf(27, 53), // Horror, Thriller
         cinemetaGenre = "Horror"
@@ -74,6 +74,13 @@ enum class Genre(
         tmdbTvGenreIds = emptyList(),
         tmdbMovieGenreIds = emptyList(),
         cinemetaGenre = null
+    ),
+    DOCUMENTARY(
+        id = "documentary",
+        label = "Docs",
+        tmdbTvGenreIds = listOf(99),
+        tmdbMovieGenreIds = listOf(99),
+        cinemetaGenre = "Documentary"
     );
 
     companion object {

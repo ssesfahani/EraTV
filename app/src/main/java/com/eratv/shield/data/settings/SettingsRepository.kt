@@ -42,7 +42,7 @@ class SettingsRepository(private val context: Context) {
             showChannelWatermark = prefs[Keys.SHOW_WATERMARK] ?: true,
             selectedEra = Era.fromId(prefs[Keys.SELECTED_ERA]),
             selectedGenre = Genre.fromId(prefs[Keys.SELECTED_GENRE]),
-            lastChannelId = prefs[Keys.LAST_CHANNEL_ID] ?: "1990s_comedy"
+            lastChannelId = prefs[Keys.LAST_CHANNEL_ID] ?: "90s_nick"
         )
     }
 

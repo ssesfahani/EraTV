@@ -33,7 +33,7 @@ class CatalogRepository(
         channel: VirtualChannel,
         tmdbApiKey: String
     ): ChannelSchedule = withContext(Dispatchers.IO) {
-        val sourceKey = if (tmdbApiKey.isNotBlank()) "tmdb" else "cinemeta"
+        val sourceKey = if (tmdbApiKey.isNotBlank()) "tmdb_v2" else "cinemeta_v2"
         val cacheKey = "${sourceKey}_${channel.id}"
 
         scheduleCache[cacheKey]?.let { return@withContext it }

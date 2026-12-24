@@ -41,7 +41,7 @@ data class AppSettings(
     val showChannelWatermark: Boolean = true,
     val selectedEra: Era = Era.NINETIES,
     val selectedGenre: Genre = Genre.ALL,
-    val lastChannelId: String = "1990s_comedy"
+    val lastChannelId: String = "90s_nick"
 ) {
     val hasStremioAddon: Boolean
         get() = stremioAddonUrl.isNotBlank()
