@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.EraTV" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF090B10</item>
+        <item name="android:colorPrimary">#FF6366F1</item>
+        <item name="android:colorAccent">#FF22D3EE</item>
+    </style>
+</resources>

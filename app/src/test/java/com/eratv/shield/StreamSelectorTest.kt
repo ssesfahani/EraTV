@@ -1,0 +1,44 @@
+package com.eratv.shield
+
+import com.eratv.shield.data.stremio.RawStremioStream
+import com.eratv.shield.data.stremio.StreamSelector
+import com.eratv.shield.model.PreferredQuality
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StreamSelectorTest {
+
+    @Test
+    fun `prioritizes cached TorBox streams matching preferred quality and skips non-http streams`() {
+        val raw = listOf(
+            RawStremioStream(
+                url = null,
+                name = "P2P Torrent",
+                title = "1080p Magnet Only"
+            ),
+            RawStremioStream(
+                url = "https://cdn.torbox.app/uncached-4k.mkv",
+                name = "[TB download] 4K",
+                title = "Movie 2160p HDR ⏳"
+            ),
+            RawStremioStream(
+                url = "https://cdn.torbox.app/cached-720.mp4",
+                name = "[TB+] 720p ⚡",
+                title = "Movie 720p Instant"
+            ),
+            RawStremioStream(
+                url = "https://cdn.torbox.app/cached-1080.mp4",
+                name = "[TB+] 1080p ⚡",
+                title = "Movie 1080p Cached"
+            )
+        )
+
+        val ranked = StreamSelector.rankStreams(raw, PreferredQuality.FHD_1080)
+        assertEquals(3, ranked.size)
+        assertEquals("https://cdn.torbox.app/cached-1080.mp4", ranked[0].url)
+        assertEquals("1080p", ranked[0].qualityLabel)
+        assertTrue(ranked[0].isCached)
+        assertEquals("https://cdn.torbox.app/cached-720.mp4", ranked[1].url)
+    }
+}
