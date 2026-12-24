@@ -41,4 +41,23 @@ class StreamSelectorTest {
         assertTrue(ranked[0].isCached)
         assertEquals("https://cdn.torbox.app/cached-720.mp4", ranked[1].url)
     }
+
+    @Test
+    fun `prefers English and dual-audio streams over French-only releases`() {
+        val raw = listOf(
+            RawStremioStream(
+                url = "https://cdn.torbox.app/dbgt-fr-1080.mkv",
+                name = "[TB+] Torrentio\n1080p",
+                title = "Dragon Ball GT S01E01 TRUEFRENCH 🇫🇷"
+            ),
+            RawStremioStream(
+                url = "https://cdn.torbox.app/dbgt-dual-720.mkv",
+                name = "[TB+] Torrentio\n720p",
+                title = "Dragon Ball GT S01E01 Dual Audio 🇬🇧 / 🇯🇵"
+            )
+        )
+
+        val ranked = StreamSelector.rankStreams(raw, PreferredQuality.FHD_1080)
+        assertEquals("https://cdn.torbox.app/dbgt-dual-720.mkv", ranked[0].url)
+    }
 }

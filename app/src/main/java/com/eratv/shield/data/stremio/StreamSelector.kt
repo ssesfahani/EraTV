@@ -28,6 +28,25 @@ object StreamSelector {
     private val cachedMarkers = listOf("tb+", "⚡", "instant", "cached", "your media", "[tb+]")
     private val uncachedMarkers = listOf("tb download", "uncached", "⏳", "download only", "queued")
 
+    private val englishMarkers = listOf(
+        "🇬🇧", "🇺🇸", "english", "eng", "dual audio", "dual-audio", "eng dub", "english dub"
+    )
+
+    private val foreignOnlyMarkers = listOf(
+        "🇫🇷", "french", "truefrench", "vff", "vfq", "vostfr", " vf ",
+        "🇪🇸", "spanish", "castellano", "latino", "español",
+        "🇮🇹", "italian", " ita ",
+        "🇩🇪", "german", "deutsch",
+        "🇷🇺", "russian",
+        "🇵🇹", "🇧🇷", "portuguese", "dublado",
+        "🇵🇱", "polish", "lektor",
+        "🇹🇷", "turkish",
+        "🇮🇳", "hindi",
+        "🇨🇳", "mandarin",
+        "🇰🇷", "korean",
+        "🇯🇵"
+    )
+
     fun rankStreams(
         rawStreams: List<RawStremioStream>,
         preferredQuality: PreferredQuality
@@ -38,14 +57,18 @@ object StreamSelector {
                 u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true)
             }
             .map { stream ->
-                val combined = "${stream.name} ${stream.title} ${stream.description}".lowercase()
+                val combined = " ${stream.name} ${stream.title} ${stream.description} ".lowercase()
                 val height = detectResolutionHeight(combined)
                 val cached = isCachedStream(combined)
                 val uncached = isUncachedStream(combined)
+                val hasEnglish = isEnglishTagged(combined)
+                val hasForeignOnly = isForeignTagged(combined) && !hasEnglish
                 val score = computeScore(
                     height = height,
                     isCached = cached,
                     isUncached = uncached,
+                    hasEnglish = hasEnglish,
+                    hasForeignOnly = hasForeignOnly,
                     notWebReady = stream.notWebReady,
                     preferred = preferredQuality
                 )
@@ -76,16 +99,26 @@ object StreamSelector {
     private fun isUncachedStream(lowerText: String): Boolean =
         uncachedMarkers.any { lowerText.contains(it) }
 
+    private fun isEnglishTagged(lowerText: String): Boolean =
+        englishMarkers.any { lowerText.contains(it) }
+
+    private fun isForeignTagged(lowerText: String): Boolean =
+        foreignOnlyMarkers.any { lowerText.contains(it) }
+
     private fun computeScore(
         height: Int,
         isCached: Boolean,
         isUncached: Boolean,
+        hasEnglish: Boolean,
+        hasForeignOnly: Boolean,
         notWebReady: Boolean,
         preferred: PreferredQuality
     ): Int {
         var score = 0
         if (isCached) score += 500
         if (isUncached) score -= 400
+        if (hasEnglish) score += 350
+        if (hasForeignOnly) score -= 1200 // Never pick a French/Spanish/etc-only release over English
         if (notWebReady) score -= 50
 
         score += when (preferred) {

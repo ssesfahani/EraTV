@@ -19,12 +19,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -114,6 +117,8 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
                     player = viewModel.playerManager.exoPlayer
                     useController = false
                     keepScreenOn = true
+                    isFocusable = false
+                    isFocusableInTouchMode = false
                 }
             },
             modifier = Modifier.fillMaxSize()
@@ -394,6 +399,11 @@ private fun ChannelInfoOsd(
     val slot = state.nowPlaying
     val nextSlot = state.upNext.firstOrNull()
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
+    val guideFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { guideFocusRequester.requestFocus() }
+    }
 
     Box(
         modifier = modifier
@@ -452,7 +462,8 @@ private fun ChannelInfoOsd(
                         label = "TV Guide",
                         selected = true,
                         accentColor = EraTvColors.Secondary,
-                        onClick = onOpenGuide
+                        onClick = onOpenGuide,
+                        modifier = Modifier.focusRequester(guideFocusRequester)
                     )
                     TvFilterChip(
                         label = "Next Ch",

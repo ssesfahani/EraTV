@@ -84,6 +84,12 @@ class LiveTvPlayerManager(
     }
 
     init {
+        // Always prefer English audio tracks on multi-audio / dual-audio files (e.g. anime MKVs).
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
+            .buildUpon()
+            .setPreferredAudioLanguages("en", "eng")
+            .setPreferredTextLanguages("en", "eng")
+            .build()
         exoPlayer.addListener(playerListener)
     }
 
