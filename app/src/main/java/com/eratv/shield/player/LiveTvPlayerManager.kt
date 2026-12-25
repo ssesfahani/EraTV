@@ -38,6 +38,18 @@ data class TrackOption(
     val isSelected: Boolean
 )
 
+data class StreamSourceInfo(
+    val currentIndex: Int = 0,
+    val totalCount: Int = 0,
+    val currentLabel: String = ""
+) {
+    val hasAlternates: Boolean
+        get() = totalCount > 1
+
+    val displayBadge: String
+        get() = if (totalCount > 0) "${currentIndex + 1}/$totalCount" else ""
+}
+
 data class PlayerTracksState(
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
@@ -80,6 +92,12 @@ class LiveTvPlayerManager(
     private val _tracksState = MutableStateFlow(PlayerTracksState())
     val tracksState: StateFlow<PlayerTracksState> = _tracksState.asStateFlow()
 
+    private val _streamSourceInfo = MutableStateFlow(StreamSourceInfo())
+    val streamSourceInfo: StateFlow<StreamSourceInfo> = _streamSourceInfo.asStateFlow()
+
+    private val _isPaused = MutableStateFlow(false)
+    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+
     private var activeSlot: ScheduledProgram? = null
     private var activeStreams: List<ResolvedStream> = emptyList()
     private var currentStreamIndex: Int = 0
@@ -107,6 +125,10 @@ class LiveTvPlayerManager(
 
         override fun onTracksChanged(tracks: Tracks) {
             refreshTracks(tracks)
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            _isPaused.value = !playWhenReady
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -214,6 +236,8 @@ class LiveTvPlayerManager(
 
         if (streams.isEmpty()) {
             exoPlayer.stop()
+            _streamSourceInfo.value = StreamSourceInfo()
+            _isPaused.value = false
             _status.value = PlaybackStatus.Error("No playable TorBox streams found for ${slot.program.title}")
             return
         }
@@ -221,8 +245,52 @@ class LiveTvPlayerManager(
         startStreamAtLivePosition(slot, streams[0])
     }
 
+    fun switchToNextStream(): Boolean {
+        val slot = activeSlot ?: return false
+        if (activeStreams.size <= 1) return false
+        currentStreamIndex = (currentStreamIndex + 1) % activeStreams.size
+        startStreamAtLivePosition(slot, activeStreams[currentStreamIndex])
+        return true
+    }
+
+    fun togglePlayPause(): Boolean {
+        if (activeSlot == null) return false
+        val newPlayWhenReady = !exoPlayer.playWhenReady
+        exoPlayer.playWhenReady = newPlayWhenReady
+        _isPaused.value = !newPlayWhenReady
+        return !newPlayWhenReady
+    }
+
+    fun setPaused(paused: Boolean) {
+        if (activeSlot == null) return
+        exoPlayer.playWhenReady = !paused
+        _isPaused.value = paused
+    }
+
+    fun jumpToLive() {
+        val slot = activeSlot ?: return
+        val liveSeekMs = slot.seekPositionMs(System.currentTimeMillis())
+        exoPlayer.seekTo(liveSeekMs)
+        exoPlayer.playWhenReady = true
+        _isPaused.value = false
+    }
+
+    fun isBehindLive(nowMs: Long): Boolean {
+        val slot = activeSlot ?: return false
+        if (_isPaused.value) return true
+        val livePos = slot.seekPositionMs(nowMs)
+        val currentPos = exoPlayer.currentPosition
+        return kotlin.math.abs(livePos - currentPos) > 12_000L
+    }
+
     private fun startStreamAtLivePosition(slot: ScheduledProgram, stream: ResolvedStream) {
         _status.value = PlaybackStatus.Buffering(stream.label)
+        _streamSourceInfo.value = StreamSourceInfo(
+            currentIndex = currentStreamIndex,
+            totalCount = activeStreams.size,
+            currentLabel = stream.label
+        )
+        _isPaused.value = false
 
         if (stream.requestHeaders.isNotEmpty()) {
             okHttpDataSourceFactory.setDefaultRequestProperties(stream.requestHeaders)
@@ -318,6 +386,8 @@ class LiveTvPlayerManager(
         exoPlayer.stop()
         _status.value = PlaybackStatus.Idle
         _tracksState.value = PlayerTracksState()
+        _streamSourceInfo.value = StreamSourceInfo()
+        _isPaused.value = false
     }
 
     fun release() {

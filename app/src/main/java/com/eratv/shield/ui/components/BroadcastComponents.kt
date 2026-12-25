@@ -82,6 +82,7 @@ fun BroadcastTab(
     selected: Boolean,
     accentColor: Color = EraTvColors.Secondary,
     onClick: () -> Unit,
+    onFocused: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
@@ -89,7 +90,10 @@ fun BroadcastTab(
     Column(
         modifier = modifier
             .background(if (isFocused) EraTvColors.FocusWash else Color.Transparent)
-            .onFocusChanged { isFocused = it.isFocused }
+            .onFocusChanged {
+                isFocused = it.isFocused
+                if (it.isFocused) onFocused?.invoke()
+            }
             .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),

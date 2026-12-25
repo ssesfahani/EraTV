@@ -28,6 +28,13 @@ class MainActivity : ComponentActivity() {
             val mode = viewModel.uiState.value.overlayMode
             if (mode == OverlayMode.NONE) {
                 when (event.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                    KeyEvent.KEYCODE_MEDIA_PLAY,
+                    KeyEvent.KEYCODE_MEDIA_PAUSE,
+                    KeyEvent.KEYCODE_SPACE -> {
+                        viewModel.togglePlayPause()
+                        return true
+                    }
                     KeyEvent.KEYCODE_DPAD_UP,
                     KeyEvent.KEYCODE_CHANNEL_UP -> {
                         viewModel.channelUp()
@@ -55,6 +62,12 @@ class MainActivity : ComponentActivity() {
                 }
             } else if (mode == OverlayMode.CHANNEL_OSD) {
                 when (event.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                    KeyEvent.KEYCODE_MEDIA_PLAY,
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        viewModel.togglePlayPause()
+                        return true
+                    }
                     KeyEvent.KEYCODE_CHANNEL_UP -> {
                         viewModel.channelUp()
                         return true

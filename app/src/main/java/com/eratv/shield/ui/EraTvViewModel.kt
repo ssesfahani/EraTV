@@ -21,6 +21,7 @@ import com.eratv.shield.model.VirtualChannel
 import com.eratv.shield.player.LiveTvPlayerManager
 import com.eratv.shield.player.PlaybackStatus
 import com.eratv.shield.player.PlayerTracksState
+import com.eratv.shield.player.StreamSourceInfo
 import com.eratv.shield.player.TrackOption
 import com.eratv.shield.scheduler.ChannelSchedule
 import kotlinx.coroutines.Job
@@ -34,6 +35,12 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
+enum class EpgFocusZone {
+    ERA_ROW,
+    GENRE_ROW,
+    CHANNEL_LIST
+}
+
 enum class OverlayMode {
     NONE,
     CHANNEL_OSD,
@@ -43,6 +50,7 @@ enum class OverlayMode {
 }
 
 sealed interface TuningState {
+    data object Idle : TuningState
     data object LoadingCatalog : TuningState
     data class ResolvingStream(val programTitle: String) : TuningState
     data object Ready : TuningState
@@ -61,10 +69,16 @@ data class EraTvUiState(
     val nowPlaying: ScheduledProgram? = null,
     val upNext: List<ScheduledProgram> = emptyList(),
     val nowMs: Long = System.currentTimeMillis(),
-    val tuningState: TuningState = TuningState.LoadingCatalog,
+    val hasActiveStream: Boolean = false,
+    val tuningState: TuningState = TuningState.Idle,
     val playbackStatus: PlaybackStatus = PlaybackStatus.Idle,
     val tracksState: PlayerTracksState = PlayerTracksState(),
+    val streamSourceInfo: StreamSourceInfo = StreamSourceInfo(),
+    val isPaused: Boolean = false,
+    val isBehindLive: Boolean = false,
     val overlayMode: OverlayMode = OverlayMode.EPG_GUIDE,
+    val lastEpgFocusZone: EpgFocusZone = EpgFocusZone.CHANNEL_LIST,
+    val lastEpgFocusChannelId: String? = null,
     val isTestingAddon: Boolean = false,
     val addonTestResult: AddonTestResult? = null,
     val cacheClearedMessage: String? = null
@@ -114,7 +128,8 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
                     state.copy(
                         nowMs = now,
                         nowPlaying = currentSlot ?: state.nowPlaying,
-                        upNext = if (nextSlots.isNotEmpty()) nextSlots else state.upNext
+                        upNext = if (nextSlots.isNotEmpty()) nextSlots else state.upNext,
+                        isBehindLive = if (state.hasActiveStream) playerManager.isBehindLive(now) else false
                     )
                 }
                 delay(1_000L)
@@ -131,6 +146,16 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             playerManager.tracksState.collect { tracks ->
                 _uiState.update { it.copy(tracksState = tracks) }
+            }
+        }
+        viewModelScope.launch {
+            playerManager.streamSourceInfo.collect { info ->
+                _uiState.update { it.copy(streamSourceInfo = info) }
+            }
+        }
+        viewModelScope.launch {
+            playerManager.isPaused.collect { paused ->
+                _uiState.update { it.copy(isPaused = paused) }
             }
         }
     }
@@ -150,12 +175,16 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
                     selectedGenre = saved.selectedGenre,
                     visibleChannels = channels,
                     currentChannel = initialChannel,
-                    overlayMode = if (saved.hasStremioAddon) OverlayMode.CHANNEL_OSD else OverlayMode.EPG_GUIDE
+                    hasActiveStream = false,
+                    tuningState = TuningState.Idle,
+                    overlayMode = OverlayMode.EPG_GUIDE,
+                    lastEpgFocusZone = EpgFocusZone.CHANNEL_LIST,
+                    lastEpgFocusChannelId = initialChannel.id
                 )
             }
 
+            // Load schedules for the Guide without auto-playing any stream on startup.
             prefetchEraSchedules(saved.selectedEra, saved.tmdbApiKey)
-            tuneToChannel(initialChannel, showOsd = saved.hasStremioAddon)
         }
     }
 
@@ -195,6 +224,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val currentState = _uiState.value
         val alreadyPlayingSameChannel = !forceReload &&
+            currentState.hasActiveStream &&
             channel.id == currentState.currentChannel.id &&
             currentState.tuningState == TuningState.Ready &&
             (currentState.playbackStatus is PlaybackStatus.Playing ||
@@ -202,7 +232,13 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
 
         if (alreadyPlayingSameChannel) {
             osdAutoHideJob?.cancel()
-            _uiState.update { it.copy(overlayMode = OverlayMode.NONE) }
+            _uiState.update {
+                it.copy(
+                    overlayMode = OverlayMode.NONE,
+                    lastEpgFocusZone = EpgFocusZone.CHANNEL_LIST,
+                    lastEpgFocusChannelId = channel.id
+                )
+            }
             return
         }
 
@@ -212,8 +248,11 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 currentChannel = channel,
+                hasActiveStream = true,
                 tuningState = TuningState.LoadingCatalog,
-                overlayMode = if (showOsd) OverlayMode.CHANNEL_OSD else OverlayMode.NONE
+                overlayMode = if (showOsd) OverlayMode.CHANNEL_OSD else OverlayMode.NONE,
+                lastEpgFocusZone = EpgFocusZone.CHANNEL_LIST,
+                lastEpgFocusChannelId = channel.id
             )
         }
 
@@ -325,6 +364,70 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun rememberEpgFocus(zone: EpgFocusZone, channelId: String? = null) {
+        _uiState.update {
+            it.copy(
+                lastEpgFocusZone = zone,
+                lastEpgFocusChannelId = channelId ?: it.lastEpgFocusChannelId
+            )
+        }
+    }
+
+    fun closeGuideIfStreamActive() {
+        if (_uiState.value.hasActiveStream) {
+            setOverlayMode(OverlayMode.NONE)
+        }
+    }
+
+    fun switchToNextStream() {
+        if (playerManager.switchToNextStream()) {
+            _uiState.update { it.copy(tuningState = TuningState.Ready) }
+            if (_uiState.value.overlayMode == OverlayMode.CHANNEL_OSD) {
+                scheduleOsdAutoHide()
+            }
+        }
+    }
+
+    fun togglePlayPause() {
+        if (!_uiState.value.hasActiveStream) return
+        val nowPaused = playerManager.togglePlayPause()
+        _uiState.update {
+            it.copy(
+                isPaused = nowPaused,
+                isBehindLive = if (nowPaused) true else playerManager.isBehindLive(System.currentTimeMillis()),
+                overlayMode = OverlayMode.CHANNEL_OSD
+            )
+        }
+        if (nowPaused) {
+            osdAutoHideJob?.cancel()
+        } else {
+            scheduleOsdAutoHide()
+        }
+    }
+
+    fun jumpToLive() {
+        if (!_uiState.value.hasActiveStream) return
+        val now = System.currentTimeMillis()
+        val schedule = _uiState.value.schedulesByChannelId[_uiState.value.currentChannel.id]
+        val liveSlot = schedule?.nowPlaying(now)
+        val playingSlot = _uiState.value.nowPlaying
+
+        // If the show ended while paused and a different program is now airing live, tune to the new program.
+        if (liveSlot != null && playingSlot != null && liveSlot.program.id != playingSlot.program.id) {
+            tuneToChannel(_uiState.value.currentChannel, showOsd = true, forceReload = true)
+            return
+        }
+
+        playerManager.jumpToLive()
+        _uiState.update {
+            it.copy(
+                isPaused = false,
+                isBehindLive = false
+            )
+        }
+        scheduleOsdAutoHide()
+    }
+
     fun selectAudioTrack(option: TrackOption) {
         playerManager.selectAudioTrack(option)
     }
@@ -363,7 +466,9 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
             if (previousKey != updated.tmdbApiKey) {
                 prefetchEraSchedules(updated.selectedEra, updated.tmdbApiKey)
             }
-            tuneToChannel(_uiState.value.currentChannel, showOsd = true)
+            if (_uiState.value.hasActiveStream) {
+                tuneToChannel(_uiState.value.currentChannel, showOsd = true, forceReload = true)
+            }
         }
     }
 

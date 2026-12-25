@@ -1,5 +1,6 @@
 package com.eratv.shield.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -18,15 +19,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,6 +48,7 @@ import com.eratv.shield.model.VirtualChannel
 import com.eratv.shield.ui.components.BroadcastTab
 import com.eratv.shield.ui.components.NetworkLogo
 import com.eratv.shield.ui.theme.EraTvColors
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,14 +59,69 @@ fun EpgGuideOverlay(
     onSelectEra: (Era) -> Unit,
     onSelectGenre: (Genre) -> Unit,
     onTuneChannel: (VirtualChannel) -> Unit,
+    onRememberFocus: (EpgFocusZone, String?) -> Unit,
     onOpenSettings: () -> Unit,
     onCloseGuide: () -> Unit
 ) {
     var focusedChannel by remember(state.selectedEra, state.selectedGenre) {
         mutableStateOf(
-            state.visibleChannels.firstOrNull { it.id == state.currentChannel.id }
+            state.visibleChannels.firstOrNull { it.id == state.lastEpgFocusChannelId }
+                ?: state.visibleChannels.firstOrNull { it.id == state.currentChannel.id }
                 ?: state.visibleChannels.firstOrNull()
         )
+    }
+
+    var currentZone by remember { mutableStateOf(state.lastEpgFocusZone) }
+    val channelListState = rememberLazyListState()
+
+    val eraFocusRequesters = remember { Era.entries.associateWith { FocusRequester() } }
+    val genreFocusRequesters = remember { Genre.entries.associateWith { FocusRequester() } }
+    val channelFocusRequesters = remember(state.visibleChannels) {
+        state.visibleChannels.associate { it.id to FocusRequester() }
+    }
+
+    // Restore cursor to the user's last focused channel/row whenever the Guide opens.
+    LaunchedEffect(Unit) {
+        val targetChannelId = state.lastEpgFocusChannelId ?: state.currentChannel.id
+        val targetIndex = state.visibleChannels.indexOfFirst { it.id == targetChannelId }.coerceAtLeast(0)
+
+        when (state.lastEpgFocusZone) {
+            EpgFocusZone.CHANNEL_LIST -> {
+                if (state.visibleChannels.isNotEmpty()) {
+                    channelListState.scrollToItem(targetIndex)
+                    delay(40L)
+                    val requester = channelFocusRequesters[state.visibleChannels[targetIndex].id]
+                    runCatching { requester?.requestFocus() }
+                }
+            }
+            EpgFocusZone.GENRE_ROW -> {
+                delay(40L)
+                runCatching { genreFocusRequesters[state.selectedGenre]?.requestFocus() }
+            }
+            EpgFocusZone.ERA_ROW -> {
+                delay(40L)
+                runCatching { eraFocusRequesters[state.selectedEra]?.requestFocus() }
+            }
+        }
+    }
+
+    // Hierarchical Back navigation: Channel -> Genre row -> Year (Era) row -> Close Guide.
+    BackHandler(enabled = true) {
+        when (currentZone) {
+            EpgFocusZone.CHANNEL_LIST -> {
+                currentZone = EpgFocusZone.GENRE_ROW
+                onRememberFocus(EpgFocusZone.GENRE_ROW, null)
+                runCatching { genreFocusRequesters[state.selectedGenre]?.requestFocus() }
+            }
+            EpgFocusZone.GENRE_ROW -> {
+                currentZone = EpgFocusZone.ERA_ROW
+                onRememberFocus(EpgFocusZone.ERA_ROW, null)
+                runCatching { eraFocusRequesters[state.selectedEra]?.requestFocus() }
+            }
+            EpgFocusZone.ERA_ROW -> {
+                onCloseGuide()
+            }
+        }
     }
 
     val previewSchedule = focusedChannel?.let { state.schedulesByChannelId[it.id] }
@@ -142,7 +203,12 @@ fun EpgGuideOverlay(
                                 label = era.shortLabel,
                                 selected = era == state.selectedEra,
                                 accentColor = Color(era.accentHex),
-                                onClick = { onSelectEra(era) }
+                                onClick = { onSelectEra(era) },
+                                onFocused = {
+                                    currentZone = EpgFocusZone.ERA_ROW
+                                    onRememberFocus(EpgFocusZone.ERA_ROW, null)
+                                },
+                                modifier = Modifier.focusRequester(eraFocusRequesters.getValue(era))
                             )
                         }
                     }
@@ -156,7 +222,11 @@ fun EpgGuideOverlay(
                         label = "Settings",
                         selected = false,
                         accentColor = EraTvColors.Secondary,
-                        onClick = onOpenSettings
+                        onClick = onOpenSettings,
+                        onFocused = {
+                            currentZone = EpgFocusZone.ERA_ROW
+                            onRememberFocus(EpgFocusZone.ERA_ROW, null)
+                        }
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
@@ -196,7 +266,12 @@ fun EpgGuideOverlay(
                         label = genre.label,
                         selected = genre == state.selectedGenre,
                         accentColor = Color(state.selectedEra.accentHex),
-                        onClick = { onSelectGenre(genre) }
+                        onClick = { onSelectGenre(genre) },
+                        onFocused = {
+                            currentZone = EpgFocusZone.GENRE_ROW
+                            onRememberFocus(EpgFocusZone.GENRE_ROW, null)
+                        },
+                        modifier = Modifier.focusRequester(genreFocusRequesters.getValue(genre))
                     )
                 }
             }
@@ -204,6 +279,7 @@ fun EpgGuideOverlay(
 
             // Architectural Edge-to-Edge Broadcast EPG Grid
             LazyColumn(
+                state = channelListState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
@@ -219,13 +295,20 @@ fun EpgGuideOverlay(
 
                     EpgChannelRow(
                         channel = channel,
-                        isCurrentlyTuned = channel.id == state.currentChannel.id,
+                        isCurrentlyTuned = state.hasActiveStream && channel.id == state.currentChannel.id,
                         isLoading = isLoading,
                         slots = slots,
                         nowMs = state.nowMs,
                         timeFormatter = timeFormatter,
-                        onFocused = { focusedChannel = channel },
-                        onClick = { onTuneChannel(channel) }
+                        onFocused = {
+                            focusedChannel = channel
+                            currentZone = EpgFocusZone.CHANNEL_LIST
+                            onRememberFocus(EpgFocusZone.CHANNEL_LIST, channel.id)
+                        },
+                        onClick = { onTuneChannel(channel) },
+                        modifier = channelFocusRequesters[channel.id]?.let {
+                            Modifier.focusRequester(it)
+                        } ?: Modifier
                     )
                     HorizontalDivider(color = EraTvColors.Hairline, thickness = 1.dp)
                 }
@@ -313,13 +396,14 @@ private fun EpgChannelRow(
     nowMs: Long,
     timeFormatter: SimpleDateFormat,
     onFocused: () -> Unit,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val accent = Color(channel.accentHex)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(68.dp)
             .background(

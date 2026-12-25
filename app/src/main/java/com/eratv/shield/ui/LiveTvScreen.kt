@@ -59,14 +59,14 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
     val state by viewModel.uiState.collectAsState()
 
     // Back button never exits the app — only the Shield TV Home button exits.
-    // Watching -> EPG Guide; EPG Guide / OSD / Track Picker -> Live Stream; Settings -> EPG Guide.
-    BackHandler(enabled = true) {
+    // EPG_GUIDE handles its own hierarchical Back (Channel -> Genre -> Era -> Close).
+    BackHandler(enabled = state.overlayMode != OverlayMode.EPG_GUIDE) {
         when (state.overlayMode) {
             OverlayMode.SETTINGS -> viewModel.setOverlayMode(OverlayMode.EPG_GUIDE)
-            OverlayMode.EPG_GUIDE -> viewModel.setOverlayMode(OverlayMode.NONE)
             OverlayMode.CHANNEL_OSD -> viewModel.setOverlayMode(OverlayMode.NONE)
             OverlayMode.TRACK_PICKER -> viewModel.setOverlayMode(OverlayMode.NONE)
             OverlayMode.NONE -> viewModel.setOverlayMode(OverlayMode.EPG_GUIDE)
+            OverlayMode.EPG_GUIDE -> Unit
         }
     }
 
@@ -137,7 +137,7 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
         )
 
         // Authentic Broadcast TV Corner Bug (translucent real network logo, zero box/border)
-        if (state.settings.showChannelWatermark && state.overlayMode == OverlayMode.NONE) {
+        if (state.hasActiveStream && state.settings.showChannelWatermark && state.overlayMode == OverlayMode.NONE) {
             BroadcastCornerBug(
                 channel = state.currentChannel,
                 modifier = Modifier
@@ -146,12 +146,32 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
             )
         }
 
+        // Minimalist Paused Indicator when OSD is hidden
+        if (state.hasActiveStream && state.isPaused && state.overlayMode == OverlayMode.NONE) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(horizontal = 36.dp, vertical = 28.dp)
+                    .background(Color(0xB306070A))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = "PAUSED  ·  PRESS OK FOR CONTROLS",
+                    color = EraTvColors.WarningAmber,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.4.sp
+                )
+            }
+        }
+
         // Center Status Overlay when Tuning / Buffering / Missing Addon / Error
         if (state.overlayMode == OverlayMode.NONE || state.overlayMode == OverlayMode.CHANNEL_OSD) {
             TuningStatusOverlay(
                 state = state,
                 onOpenSettings = { viewModel.setOverlayMode(OverlayMode.SETTINGS) },
                 onRetry = { viewModel.retryCurrentChannel() },
+                onNextSource = { viewModel.switchToNextStream() },
                 onNextChannel = { viewModel.channelUp() },
                 modifier = Modifier.align(Alignment.Center)
             )
@@ -162,6 +182,9 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
             ChannelInfoOsd(
                 state = state,
                 onOpenGuide = { viewModel.setOverlayMode(OverlayMode.EPG_GUIDE) },
+                onTogglePlayPause = { viewModel.togglePlayPause() },
+                onJumpToLive = { viewModel.jumpToLive() },
+                onNextSource = { viewModel.switchToNextStream() },
                 onOpenTrackPicker = { viewModel.setOverlayMode(OverlayMode.TRACK_PICKER) },
                 onNextChannel = { viewModel.channelUp() },
                 onOpenSettings = { viewModel.setOverlayMode(OverlayMode.SETTINGS) },
@@ -186,8 +209,9 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
                 onSelectEra = viewModel::selectEra,
                 onSelectGenre = viewModel::selectGenre,
                 onTuneChannel = { viewModel.tuneToChannel(it, showOsd = true) },
+                onRememberFocus = viewModel::rememberEpgFocus,
                 onOpenSettings = { viewModel.setOverlayMode(OverlayMode.SETTINGS) },
-                onCloseGuide = { viewModel.setOverlayMode(OverlayMode.NONE) }
+                onCloseGuide = { viewModel.closeGuideIfStreamActive() }
             )
         }
 
@@ -224,12 +248,14 @@ private fun TuningStatusOverlay(
     state: EraTvUiState,
     onOpenSettings: () -> Unit,
     onRetry: () -> Unit,
+    onNextSource: () -> Unit,
     onNextChannel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = Color(state.currentChannel.accentHex)
 
     when (val tuning = state.tuningState) {
+        TuningState.Idle -> Unit
         is TuningState.LoadingCatalog -> {
             MinimalTuningIndicator(
                 channel = state.currentChannel,
@@ -299,9 +325,17 @@ private fun TuningStatusOverlay(
                 )
                 Spacer(modifier = Modifier.height(18.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (state.streamSourceInfo.hasAlternates) {
+                        BroadcastActionButton(
+                            label = "Next Source (${state.streamSourceInfo.displayBadge})",
+                            selected = true,
+                            accentColor = EraTvColors.WarningAmber,
+                            onClick = onNextSource
+                        )
+                    }
                     BroadcastActionButton(
                         label = "Retry",
-                        selected = true,
+                        selected = !state.streamSourceInfo.hasAlternates,
                         accentColor = EraTvColors.Secondary,
                         onClick = onRetry
                     )
@@ -392,6 +426,9 @@ private fun MinimalTuningIndicator(
 private fun ChannelInfoOsd(
     state: EraTvUiState,
     onOpenGuide: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onJumpToLive: () -> Unit,
+    onNextSource: () -> Unit,
     onOpenTrackPicker: () -> Unit,
     onNextChannel: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -438,14 +475,24 @@ private fun ChannelInfoOsd(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val statusColor = if (state.isPaused || state.isBehindLive) {
+                            EraTvColors.WarningAmber
+                        } else {
+                            EraTvColors.LiveRed
+                        }
+                        val statusWord = when {
+                            state.isPaused -> "PAUSED"
+                            state.isBehindLive -> "BEHIND LIVE"
+                            else -> "LIVE"
+                        }
                         Box(
                             modifier = Modifier
                                 .size(7.dp)
                                 .clip(CircleShape)
-                                .background(EraTvColors.LiveRed)
+                                .background(statusColor)
                         )
                         Text(
-                            text = "LIVE  ·  CH ${channel.number}  ·  ${channel.name.uppercase()}",
+                            text = "$statusWord  ·  CH ${channel.number}  ·  ${channel.name.uppercase()}",
                             color = EraTvColors.TextSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -456,12 +503,32 @@ private fun ChannelInfoOsd(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BroadcastActionButton(
+                        label = if (state.isPaused) "Play" else "Pause",
+                        selected = state.isPaused,
+                        accentColor = EraTvColors.WarningAmber,
+                        onClick = onTogglePlayPause
+                    )
+                    if (state.isPaused || state.isBehindLive) {
+                        BroadcastActionButton(
+                            label = "Jump to Live",
+                            selected = true,
+                            accentColor = EraTvColors.LiveRed,
+                            onClick = onJumpToLive
+                        )
+                    }
+                    BroadcastActionButton(
                         label = "Guide",
-                        selected = true,
+                        selected = !state.isPaused && !state.isBehindLive,
                         accentColor = EraTvColors.Secondary,
                         onClick = onOpenGuide,
                         modifier = Modifier.focusRequester(guideFocusRequester)
                     )
+                    if (state.streamSourceInfo.hasAlternates) {
+                        BroadcastActionButton(
+                            label = "Next Source (${state.streamSourceInfo.displayBadge})",
+                            onClick = onNextSource
+                        )
+                    }
                     BroadcastActionButton(
                         label = "Audio & Subs",
                         onClick = onOpenTrackPicker
