@@ -21,6 +21,7 @@ import com.eratv.shield.model.VirtualChannel
 import com.eratv.shield.player.LiveTvPlayerManager
 import com.eratv.shield.player.PlaybackStatus
 import com.eratv.shield.player.PlayerTracksState
+import com.eratv.shield.player.StreamProber
 import com.eratv.shield.player.StreamSourceInfo
 import com.eratv.shield.player.TrackOption
 import com.eratv.shield.scheduler.ChannelSchedule
@@ -102,6 +103,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
     private val cinemetaClient = CinemetaClient(httpClient)
     private val catalogRepository = CatalogRepository(application, tmdbClient, cinemetaClient)
     private val stremioAddonClient = StremioAddonClient(httpClient)
+    private val streamProber = StreamProber(httpClient)
 
     val playerManager = LiveTvPlayerManager(
         context = application,
@@ -322,7 +324,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(tuningState = TuningState.ResolvingStream(slot.program.title)) }
 
             val isAnime = channel.primaryGenre == Genre.ANIME
-            val streams = stremioAddonClient.resolveStreams(
+            val candidateStreams = stremioAddonClient.resolveStreams(
                 rawAddonUrl = settings.stremioAddonUrl,
                 program = slot.program,
                 preferredQuality = settings.preferredQuality,
@@ -330,7 +332,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
                 animeAudioPreference = settings.animeAudioPreference
             )
 
-            if (streams.isEmpty()) {
+            if (candidateStreams.isEmpty()) {
                 playerManager.stop()
                 _uiState.update {
                     it.copy(
@@ -341,6 +343,16 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 return@launch
             }
+
+            // Probe top candidates in parallel to verify real audio/subtitle tracks & skip placeholders.
+            val probeCacheKey = "${slot.program.stremioVideoId}:$isAnime:${settings.animeAudioPreference.id}"
+            val streams = streamProber.probeAndRank(
+                cacheKey = probeCacheKey,
+                candidates = candidateStreams,
+                expectedDurationMs = slot.durationMs,
+                isAnime = isAnime,
+                animeAudioPreference = settings.animeAudioPreference
+            )
 
             _uiState.update { it.copy(tuningState = TuningState.Ready) }
             playerManager.playScheduledProgram(

@@ -341,7 +341,7 @@ private fun TuningStatusOverlay(
                 channel = state.currentChannel,
                 accent = accent,
                 headline = tuning.programTitle,
-                detail = "Syncing live TorBox feed…",
+                detail = "Probing TorBox sources for best audio & subs…",
                 showSpinner = true,
                 modifier = modifier
             )
