@@ -174,10 +174,11 @@ fun LiveTvScreen(viewModel: EraTvViewModel) {
             }
         }
 
-        // Center Status Overlay when Tuning / Buffering / Missing Addon / Error
+        // Center Status Overlay when Tuning / Buffering / Intermission / Missing Addon / Error
         if (state.overlayMode == OverlayMode.NONE || state.overlayMode == OverlayMode.CHANNEL_OSD) {
             TuningStatusOverlay(
                 state = state,
+                onOpenGuide = { viewModel.setOverlayMode(OverlayMode.EPG_GUIDE) },
                 onOpenSettings = { viewModel.setOverlayMode(OverlayMode.SETTINGS) },
                 onRetry = { viewModel.retryCurrentChannel() },
                 onNextSource = { viewModel.switchToNextStream() },
@@ -255,6 +256,7 @@ private fun BroadcastCornerBug(
 @Composable
 private fun TuningStatusOverlay(
     state: EraTvUiState,
+    onOpenGuide: () -> Unit,
     onOpenSettings: () -> Unit,
     onRetry: () -> Unit,
     onNextSource: () -> Unit,
@@ -265,6 +267,57 @@ private fun TuningStatusOverlay(
 
     when (val tuning = state.tuningState) {
         TuningState.Idle -> Unit
+        is TuningState.Intermission -> {
+            val remainingSec = ((tuning.startsAtMs - state.nowMs) / 1_000L).coerceAtLeast(0L)
+            val mins = remainingSec / 60L
+            val secs = remainingSec % 60L
+            val countdown = "%d:%02d".format(mins, secs)
+
+            Column(
+                modifier = modifier
+                    .background(Color(0xEB06070A))
+                    .padding(horizontal = 44.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                NetworkLogo(channel = state.currentChannel, height = 28.dp, maxWidth = 96.dp)
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "UP NEXT IN $countdown",
+                    color = accent,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = tuning.nextSlot?.program?.title ?: state.currentChannel.name,
+                    color = EraTvColors.TextPrimary,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                tuning.nextSlot?.program?.displaySubtitle?.let { subtitle ->
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = subtitle,
+                        color = EraTvColors.TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BroadcastActionButton(
+                        label = "TV Guide",
+                        selected = true,
+                        accentColor = EraTvColors.Secondary,
+                        onClick = onOpenGuide
+                    )
+                    BroadcastActionButton(
+                        label = "Next Channel",
+                        onClick = onNextChannel
+                    )
+                }
+            }
+        }
         is TuningState.LoadingCatalog -> {
             MinimalTuningIndicator(
                 channel = state.currentChannel,

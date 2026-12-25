@@ -54,6 +54,10 @@ sealed interface TuningState {
     data object LoadingCatalog : TuningState
     data class ResolvingStream(val programTitle: String) : TuningState
     data object Ready : TuningState
+    data class Intermission(
+        val nextSlot: ScheduledProgram?,
+        val startsAtMs: Long
+    ) : TuningState
     data object MissingAddonUrl : TuningState
     data class Error(val message: String) : TuningState
 }
@@ -109,6 +113,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<EraTvUiState> = _uiState.asStateFlow()
 
     private var tuneJob: Job? = null
+    private var intermissionJob: Job? = null
     private var osdAutoHideJob: Job? = null
     private var wasPlayingBeforeBackground: Boolean = false
 
@@ -221,7 +226,8 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
     fun tuneToChannel(
         channel: VirtualChannel,
         showOsd: Boolean = true,
-        forceReload: Boolean = false
+        forceReload: Boolean = false,
+        preserveOverlay: Boolean = false
     ) {
         val currentState = _uiState.value
         val alreadyPlayingSameChannel = !forceReload &&
@@ -244,20 +250,32 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         tuneJob?.cancel()
+        intermissionJob?.cancel()
         val settings = currentState.settings
+
+        val nextOverlay = if (preserveOverlay &&
+            (currentState.overlayMode == OverlayMode.EPG_GUIDE ||
+                currentState.overlayMode == OverlayMode.SETTINGS)
+        ) {
+            currentState.overlayMode
+        } else if (showOsd) {
+            OverlayMode.CHANNEL_OSD
+        } else {
+            OverlayMode.NONE
+        }
 
         _uiState.update {
             it.copy(
                 currentChannel = channel,
                 hasActiveStream = true,
                 tuningState = TuningState.LoadingCatalog,
-                overlayMode = if (showOsd) OverlayMode.CHANNEL_OSD else OverlayMode.NONE,
+                overlayMode = nextOverlay,
                 lastEpgFocusZone = EpgFocusZone.CHANNEL_LIST,
                 lastEpgFocusChannelId = channel.id
             )
         }
 
-        if (showOsd) {
+        if (nextOverlay == OverlayMode.CHANNEL_OSD) {
             scheduleOsdAutoHide()
         }
 
@@ -508,9 +526,40 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun advanceCurrentChannel() {
-        viewModelScope.launch {
-            delay(400L)
-            tuneToChannel(_uiState.value.currentChannel, showOsd = true, forceReload = true)
+        intermissionJob?.cancel()
+        intermissionJob = viewModelScope.launch {
+            val state = _uiState.value
+            val channel = state.currentChannel
+            val finishedSlot = state.nowPlaying
+            val now = System.currentTimeMillis()
+            val schedule = state.schedulesByChannelId[channel.id]
+            val liveSlot = schedule?.nowPlaying(now)
+
+            // If the video file ended earlier than the scheduled slot end time (e.g. 22m file in a 24m slot),
+            // do NOT reload the same finished episode in a loop — show a broadcast intermission countdown
+            // until the next deterministic show starts.
+            if (finishedSlot != null && liveSlot != null && liveSlot.program.id == finishedSlot.program.id) {
+                val waitMs = (finishedSlot.endTimeMs - now).coerceAtLeast(1_500L)
+                val nextSlot = schedule.upNext(now, 1).firstOrNull()
+                playerManager.stop()
+                _uiState.update {
+                    it.copy(
+                        tuningState = TuningState.Intermission(
+                            nextSlot = nextSlot,
+                            startsAtMs = finishedSlot.endTimeMs
+                        )
+                    )
+                }
+                delay(waitMs + 500L)
+                if (_uiState.value.currentChannel.id == channel.id && _uiState.value.hasActiveStream) {
+                    tuneToChannel(channel, showOsd = true, forceReload = true, preserveOverlay = true)
+                }
+            } else {
+                delay(400L)
+                if (_uiState.value.currentChannel.id == channel.id && _uiState.value.hasActiveStream) {
+                    tuneToChannel(channel, showOsd = true, forceReload = true, preserveOverlay = true)
+                }
+            }
         }
     }
 
