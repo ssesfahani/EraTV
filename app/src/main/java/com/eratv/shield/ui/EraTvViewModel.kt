@@ -399,6 +399,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun switchToNextStream() {
+        intermissionJob?.cancel()
         if (playerManager.switchToNextStream()) {
             _uiState.update { it.copy(tuningState = TuningState.Ready) }
             if (_uiState.value.overlayMode == OverlayMode.CHANNEL_OSD) {
@@ -541,7 +542,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
             if (finishedSlot != null && liveSlot != null && liveSlot.program.id == finishedSlot.program.id) {
                 val waitMs = (finishedSlot.endTimeMs - now).coerceAtLeast(1_500L)
                 val nextSlot = schedule.upNext(now, 1).firstOrNull()
-                playerManager.stop()
+                playerManager.stop(clearSources = false)
                 _uiState.update {
                     it.copy(
                         tuningState = TuningState.Intermission(

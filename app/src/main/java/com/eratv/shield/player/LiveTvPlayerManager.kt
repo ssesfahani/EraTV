@@ -117,7 +117,28 @@ class LiveTvPlayerManager(
                     refreshTracks(exoPlayer.currentTracks)
                 }
                 Player.STATE_ENDED -> {
-                    onProgramEnded()
+                    val slot = activeSlot
+                    val mediaDurationMs = exoPlayer.duration
+                    // If a stream is under 2 minutes for a >5-minute show (e.g. TorBox's 10s green
+                    // "torrent is downloading" placeholder video), skip to the next source instead
+                    // of treating it as the end of the episode.
+                    val isPlaceholderVideo = slot != null &&
+                        slot.durationMs > 5 * 60_000L &&
+                        mediaDurationMs in 1L until 120_000L
+
+                    if (isPlaceholderVideo) {
+                        val nextIdx = currentStreamIndex + 1
+                        if (nextIdx < activeStreams.size) {
+                            currentStreamIndex = nextIdx
+                            startStreamAtLivePosition(slot!!, activeStreams[nextIdx])
+                        } else {
+                            _status.value = PlaybackStatus.Error(
+                                "Stream is not cached on TorBox yet. Try Next Source or another channel."
+                            )
+                        }
+                    } else {
+                        onProgramEnded()
+                    }
                 }
                 Player.STATE_IDLE -> Unit
             }
@@ -386,11 +407,13 @@ class LiveTvPlayerManager(
         }
     }
 
-    fun stop() {
+    fun stop(clearSources: Boolean = true) {
         exoPlayer.stop()
         _status.value = PlaybackStatus.Idle
         _tracksState.value = PlayerTracksState()
-        _streamSourceInfo.value = StreamSourceInfo()
+        if (clearSources) {
+            _streamSourceInfo.value = StreamSourceInfo()
+        }
         _isPaused.value = false
     }
 

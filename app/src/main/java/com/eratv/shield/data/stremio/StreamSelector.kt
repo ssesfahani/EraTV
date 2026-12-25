@@ -44,15 +44,16 @@ object StreamSelector {
     )
 
     private val otherForeignMarkers = listOf(
-        "🇫🇷", "french", "truefrench", "vff", "vfq", "vostfr", " vf ",
-        "🇪🇸", "spanish", "castellano", "latino", "español",
-        "🇮🇹", "italian", " ita ",
-        "🇩🇪", "german", "deutsch",
+        "🇫🇷", "french", "truefrench", "vff", "vfq", "vf2", "vostfr", " vf ",
+        "🇪🇸", "🇲🇽", "spanish", "castellano", "latino", "español", " esp ", " spa ", " lat ", "vose", "sub esp",
+        "🇮🇹", "italian", " ita ", "sub ita",
+        "🇩🇪", "german", "deutsch", " ger ",
         "🇷🇺", "🇺🇦", "russian", " mvo", " dvo", " avo",
-        "🇵🇹", "🇧🇷", "portuguese", "dublado",
+        "🇵🇹", "🇧🇷", "portuguese", "dublado", "pt-br", "ptbr",
         "🇵🇱", "polish", "lektor",
         "🇹🇷", "turkish",
         "🇮🇳", "hindi",
+        "🇸🇦", "arabic",
         "🇨🇳", "mandarin",
         "🇰🇷", "korean"
     )
@@ -106,13 +107,19 @@ object StreamSelector {
                     url = stream.url!!.trim(),
                     label = buildDisplayLabel(stream),
                     qualityLabel = heightToLabel(height),
-                    isCached = cached || !uncached,
+                    isCached = cached && !uncached,
                     requestHeaders = stream.requestHeaders
                 )
-                score to resolved
+                Triple(score, uncached, resolved)
+            }
+            .let { scored ->
+                // Drop uncached "[TB download]" placeholder streams whenever any non-uncached stream exists
+                // so Next Source never hits TorBox's 10-second green "downloading" video.
+                val playable = scored.filterNot { it.second }
+                if (playable.isNotEmpty()) playable else scored
             }
             .sortedByDescending { it.first }
-            .map { it.second }
+            .map { it.third }
     }
 
     internal fun detectResolutionHeight(text: String): Int = when {

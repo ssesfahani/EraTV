@@ -305,6 +305,14 @@ private fun TuningStatusOverlay(
                 }
                 Spacer(modifier = Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (state.streamSourceInfo.hasAlternates) {
+                        BroadcastActionButton(
+                            label = "Next Source (${state.streamSourceInfo.displayBadge})",
+                            selected = false,
+                            accentColor = EraTvColors.WarningAmber,
+                            onClick = onNextSource
+                        )
+                    }
                     BroadcastActionButton(
                         label = "TV Guide",
                         selected = true,
@@ -425,14 +433,46 @@ private fun TuningStatusOverlay(
                     )
                 }
                 is PlaybackStatus.Error -> {
-                    MinimalTuningIndicator(
-                        channel = state.currentChannel,
-                        accent = EraTvColors.LiveRed,
-                        headline = "Stream Interrupted",
-                        detail = playback.message,
-                        showSpinner = false,
+                    Column(
                         modifier = modifier
-                    )
+                            .background(Color(0xEB06070A))
+                            .padding(horizontal = 36.dp, vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Stream Error  ·  CH ${state.currentChannel.number}",
+                            color = EraTvColors.TextPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = playback.message,
+                            color = EraTvColors.TextSecondary,
+                            fontSize = 13.sp
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (state.streamSourceInfo.hasAlternates) {
+                                BroadcastActionButton(
+                                    label = "Next Source (${state.streamSourceInfo.displayBadge})",
+                                    selected = true,
+                                    accentColor = EraTvColors.WarningAmber,
+                                    onClick = onNextSource
+                                )
+                            }
+                            BroadcastActionButton(
+                                label = "TV Guide",
+                                selected = !state.streamSourceInfo.hasAlternates,
+                                accentColor = EraTvColors.Secondary,
+                                onClick = onOpenGuide
+                            )
+                            BroadcastActionButton(
+                                label = "Next Channel",
+                                onClick = onNextChannel
+                            )
+                        }
+                    }
                 }
                 else -> Unit
             }
