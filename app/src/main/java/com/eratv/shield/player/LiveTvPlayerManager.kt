@@ -267,6 +267,10 @@ class LiveTvPlayerManager(
         _isPaused.value = paused
     }
 
+    fun pauseForBackground() {
+        exoPlayer.playWhenReady = false
+    }
+
     fun jumpToLive() {
         val slot = activeSlot ?: return
         val liveSeekMs = slot.seekPositionMs(System.currentTimeMillis())

@@ -110,6 +110,7 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
 
     private var tuneJob: Job? = null
     private var osdAutoHideJob: Job? = null
+    private var wasPlayingBeforeBackground: Boolean = false
 
     init {
         startClockTicker()
@@ -402,6 +403,19 @@ class EraTvViewModel(application: Application) : AndroidViewModel(application) {
             osdAutoHideJob?.cancel()
         } else {
             scheduleOsdAutoHide()
+        }
+    }
+
+    fun onAppBackgrounded() {
+        val state = _uiState.value
+        wasPlayingBeforeBackground = state.hasActiveStream && !state.isPaused
+        playerManager.pauseForBackground()
+    }
+
+    fun onAppForegrounded() {
+        if (wasPlayingBeforeBackground && _uiState.value.hasActiveStream) {
+            wasPlayingBeforeBackground = false
+            jumpToLive()
         }
     }
 
