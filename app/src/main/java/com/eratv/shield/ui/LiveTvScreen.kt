@@ -3,6 +3,8 @@ package com.eratv.shield.ui
 import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,19 +20,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
@@ -440,9 +449,16 @@ private fun ChannelInfoOsd(
     val nextSlot = state.upNext.firstOrNull()
     val timeFmt = remember { SimpleDateFormat("h:mm a", Locale.getDefault()) }
     val guideFocusRequester = remember { FocusRequester() }
+    val playPauseFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
-        runCatching { guideFocusRequester.requestFocus() }
+        runCatching {
+            if (state.isPaused) {
+                playPauseFocusRequester.requestFocus()
+            } else {
+                guideFocusRequester.requestFocus()
+            }
+        }
     }
 
     Box(
@@ -503,22 +519,8 @@ private fun ChannelInfoOsd(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BroadcastActionButton(
-                        label = if (state.isPaused) "Play" else "Pause",
-                        selected = state.isPaused,
-                        accentColor = EraTvColors.WarningAmber,
-                        onClick = onTogglePlayPause
-                    )
-                    if (state.isPaused || state.isBehindLive) {
-                        BroadcastActionButton(
-                            label = "Jump to Live",
-                            selected = true,
-                            accentColor = EraTvColors.LiveRed,
-                            onClick = onJumpToLive
-                        )
-                    }
-                    BroadcastActionButton(
                         label = "Guide",
-                        selected = !state.isPaused && !state.isBehindLive,
+                        selected = true,
                         accentColor = EraTvColors.Secondary,
                         onClick = onOpenGuide,
                         modifier = Modifier.focusRequester(guideFocusRequester)
@@ -576,21 +578,42 @@ private fun ChannelInfoOsd(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Razor-thin 2dp edge-to-edge live progress bar
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(Color(0x28FFFFFF))
+                // Inline Transport & Seek Bar Row: Circular Play/Pause · Progress Bar · Jump to Live
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    CircularPlayPauseButton(
+                        isPaused = state.isPaused,
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier.focusRequester(playPauseFocusRequester)
+                    )
+
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(slot.progressFraction(state.nowMs))
-                            .fillMaxHeight()
-                            .background(accent)
-                    )
+                            .weight(1f)
+                            .height(3.dp)
+                            .background(Color(0x2EFFFFFF))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(slot.progressFraction(state.nowMs))
+                                .fillMaxHeight()
+                                .background(accent)
+                        )
+                    }
+
+                    if (state.isPaused || state.isBehindLive) {
+                        BroadcastActionButton(
+                            label = "● Jump to Live",
+                            selected = true,
+                            accentColor = EraTvColors.LiveRed,
+                            onClick = onJumpToLive
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -618,6 +641,46 @@ private fun ChannelInfoOsd(
                 }
             }
         }
+    }
+}
+
+/**
+ * Circular Play/Pause transport button docked alongside the seek bar.
+ */
+@Composable
+private fun CircularPlayPauseButton(
+    isPaused: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(
+                when {
+                    isFocused -> Color.White
+                    isPaused -> EraTvColors.WarningAmber.copy(alpha = 0.25f)
+                    else -> Color(0x22FFFFFF)
+                }
+            )
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+            contentDescription = if (isPaused) "Play" else "Pause",
+            tint = when {
+                isFocused -> Color(0xFF06070A)
+                isPaused -> EraTvColors.WarningAmber
+                else -> Color.White
+            },
+            modifier = Modifier.size(22.dp)
+        )
     }
 }
 
