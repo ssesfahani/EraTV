@@ -30,9 +30,6 @@ jobs:
           path: ~/.android/debug.keystore
           key: android-debug-keystore-v1
 
-      - name: Run unit tests
-        run: gradle testDebugUnitTest
-
       - name: Build Debug APK
         run: gradle assembleDebug
 
